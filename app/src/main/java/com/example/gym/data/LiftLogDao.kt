@@ -300,6 +300,9 @@ interface LiftLogDao {
     @Query("DELETE FROM set_row WHERE id = :setRowId")
     suspend fun deleteSetRow(setRowId: Long)
 
+    @Query("DELETE FROM log_entry WHERE setRowId = :setRowId")
+    suspend fun deleteEntriesFor(setRowId: Long)
+
     // ---- Delete exercise / area / category (cascade removes children) ----
     // Paired one-shot reads capture the subtree first so the action is undoable.
 
