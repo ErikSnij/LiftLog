@@ -855,17 +855,34 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteRow(setRowId: Long) {
         menuForSetRow = null
         viewModelScope.launch {
-            // Capture for undo (the row plus its full history) before the cascade delete.
-            val row = dao.getSetRow(setRowId)
-            val entries = dao.getEntriesFor(setRowId)
-            dao.deleteSetRow(setRowId)
-            if (row != null) {
-                undoRequest = UndoRequest("Row deleted") {
-                    db.withTransaction {
-                        dao.insertSetRow(row)
-                        entries.forEach { dao.insertLogEntry(it) }
+            try {
+                // Capture for undo (the row plus its full history) before deleting.
+                val row = dao.getSetRow(setRowId)
+                val entries = dao.getEntriesFor(setRowId)
+                // The history goes explicitly, in one transaction with the row, rather than relying
+                // on the foreign-key cascade alone.
+                db.withTransaction {
+                    dao.deleteEntriesFor(setRowId)
+                    dao.deleteSetRow(setRowId)
+                }
+                val dates = entries.map { it.date }.distinct()
+                suspend fun resync() {
+                    // Days that lost (or regained) sets need re-delivering to TrainHub.
+                    dates.forEach { enqueueSync(it) }
+                }
+                resync()
+                if (row != null) {
+                    undoRequest = UndoRequest("Row deleted") {
+                        db.withTransaction {
+                            dao.insertSetRow(row)
+                            entries.forEach { dao.insertLogEntry(it) }
+                        }
+                        resync()
                     }
                 }
+            } catch (e: Exception) {
+                // Never fail silently: say what went wrong.
+                notice = "Couldn't delete the row: ${e.message ?: e.javaClass.simpleName}"
             }
         }
     }
