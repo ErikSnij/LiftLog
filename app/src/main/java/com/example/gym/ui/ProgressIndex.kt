@@ -4,8 +4,19 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
+
+/**
+ * How far either side of a week to look for sessions when judging how well an exercise's change
+ * that week is evidenced, and how quickly more sessions earn more weight: with n sessions in that
+ * span the weight is n / (n + [EVIDENCE_SOFTNESS]), so 1 session counts 0.25, 3 count 0.5, 6 count
+ * 0.67 and 12 count 0.8. Never quite zero ([MIN_EVIDENCE]), so something still moves the line.
+ */
+internal const val EVIDENCE_WINDOW_WEEKS = 6
+internal const val EVIDENCE_SOFTNESS = 3.0
+internal const val MIN_EVIDENCE = 0.05
 
 /** One logged set, with every level of the tree it sits under (for rolling progress up). */
 data class ProgressEntry(
@@ -122,8 +133,11 @@ class ProgressHistory internal constructor(
  *    weight, plus any add-on times the exercise's add-on weighting), across all its set rows.
  * 2. Week to week, an exercise contributes its own change (as a log-ratio), so exercises at
  *    very different loads (a 9kg raise, a 120kg squat) count equally.
- * 3. A parent's weekly change is the plain average of its children's (equal weight per
- *    sibling): exercises → area → muscle group → category → overall.
+ * 3. A parent's weekly change is the average of its children's, each weighted by how well
+ *    evidenced it is that week (see [EVIDENCE_WINDOW_WEEKS]): exercises → area → muscle group →
+ *    category → overall. Siblings with equally steady training count equally; a child with only
+ *    a session or two around that week counts for much less than one trained every week, so a
+ *    lone fluke can't swing the section.
  * 4. The weekly changes are chained into an index. Only exercises active in both weeks of a step
  *    count towards it, so adding, dropping or swapping an exercise never makes the line jump.
  *
@@ -172,6 +186,7 @@ fun buildProgressHistory(
     // Per exercise: its log-strength for each week it's active (logged, between two sessions, or
     // within [staleWeeks] after one), then the week-to-week steps of that.
     val exerciseSteps = HashMap<Long, Array<Double?>>()
+    val exerciseWeights = HashMap<Long, DoubleArray>()
     val sessionWeeks = HashMap<ProgressNode, List<Int>>()
     for ((exId, byWeek) in weekly) {
         val logged = byWeek.entries.map { indexOf(it.key) to ln(it.value.toDouble()) }.sortedBy { it.first }
@@ -190,6 +205,12 @@ fun buildProgressHistory(
                 val until = minOf(i + staleWeeks, (next?.first ?: weekCount) - 1)
                 for (t in i + 1..until) level[t] = v
             }
+        }
+        // Evidence behind each week's change: the real sessions within a few weeks either side.
+        val loggedWeeks = logged.map { it.first }
+        exerciseWeights[exId] = DoubleArray(weekCount) { t ->
+            val n = loggedWeeks.count { abs(it - t) <= EVIDENCE_WINDOW_WEEKS }
+            maxOf(MIN_EVIDENCE, n / (n + EVIDENCE_SOFTNESS))
         }
         exerciseSteps[exId] = Array(weekCount) { t ->
             val cur = level[t]
@@ -220,27 +241,41 @@ fun buildProgressHistory(
         bump(ProgressNode.OVERALL, e.date)
     }
 
-    fun average(children: Collection<Array<Double?>>): Array<Double?> =
-        Array(weekCount) { i ->
+    /** A node's weekly changes with the evidence behind each (0 where it has no change). */
+    class Series(val steps: Array<Double?>, val weights: DoubleArray)
+
+    // A parent's change is its children's weighted by evidence; its own evidence is their mean, so
+    // a section made of thin children is itself thinly evidenced one level up.
+    fun combine(children: Collection<Series>): Series {
+        val steps = arrayOfNulls<Double>(weekCount)
+        val weights = DoubleArray(weekCount)
+        for (i in 0 until weekCount) {
             var sum = 0.0
+            var total = 0.0
             var n = 0
-            for (c in children) c[i]?.let { sum += it; n++ }
-            if (n > 0) sum / n else null
+            for (c in children) c.steps[i]?.let { sum += it * c.weights[i]; total += c.weights[i]; n++ }
+            if (n > 0) {
+                steps[i] = sum / total
+                weights[i] = total / n
+            }
         }
+        return Series(steps, weights)
+    }
 
-    fun rollUp(childSteps: Map<Long, Array<Double?>>, parentOf: Map<Long, Long>): Map<Long, Array<Double?>> =
-        childSteps.entries.groupBy({ parentOf.getValue(it.key) }, { it.value }).mapValues { average(it.value) }
+    fun rollUp(children: Map<Long, Series>, parentOf: Map<Long, Long>): Map<Long, Series> =
+        children.entries.groupBy({ parentOf.getValue(it.key) }, { it.value }).mapValues { combine(it.value) }
 
-    val areaSteps = rollUp(exerciseSteps, exToArea)
-    val groupSteps = rollUp(areaSteps, areaToGroup)
-    val categorySteps = rollUp(groupSteps, groupToCategory)
+    val exerciseSeries = exerciseSteps.mapValues { (id, s) -> Series(s, exerciseWeights.getValue(id)) }
+    val areaSeries = rollUp(exerciseSeries, exToArea)
+    val groupSeries = rollUp(areaSeries, areaToGroup)
+    val categorySeries = rollUp(groupSeries, groupToCategory)
 
     val all = HashMap<ProgressNode, Array<Double?>>()
     exerciseSteps.forEach { (id, s) -> all[ProgressNode(ProgressLevel.EXERCISE, id)] = s }
-    areaSteps.forEach { (id, s) -> all[ProgressNode(ProgressLevel.AREA, id)] = s }
-    groupSteps.forEach { (id, s) -> all[ProgressNode(ProgressLevel.MUSCLE_GROUP, id)] = s }
-    categorySteps.forEach { (id, s) -> all[ProgressNode(ProgressLevel.CATEGORY, id)] = s }
-    all[ProgressNode.OVERALL] = average(categorySteps.values)
+    areaSeries.forEach { (id, s) -> all[ProgressNode(ProgressLevel.AREA, id)] = s.steps }
+    groupSeries.forEach { (id, s) -> all[ProgressNode(ProgressLevel.MUSCLE_GROUP, id)] = s.steps }
+    categorySeries.forEach { (id, s) -> all[ProgressNode(ProgressLevel.CATEGORY, id)] = s.steps }
+    all[ProgressNode.OVERALL] = combine(categorySeries.values).steps
 
     return ProgressHistory(weeks, all, lastLogged, sessionWeeks)
 }
