@@ -148,6 +148,10 @@ class ProgressHistory internal constructor(
  * an abandoned exercise doesn't drag its section towards 0%. A gap longer than [maxGapWeeks] (a
  * long layoff, a swapped machine) isn't bridged: the exercise re-enters without a step.
  *
+ * With [peakWeeks] above 1, an exercise's strength in a logged week is the best of that week and the
+ * [peakWeeks] - 1 before it, so a single light session (a deload, a bad day) doesn't register as a
+ * drop until the heavier ones age out; gains still show straight away. 1 uses each week as logged.
+ *
  * Returns null when nothing usable has been logged.
  */
 fun buildProgressHistory(
@@ -156,6 +160,7 @@ fun buildProgressHistory(
     today: LocalDate,
     staleWeeks: Int = 8,
     maxGapWeeks: Int = 26,
+    peakWeeks: Int = 1,
 ): ProgressHistory? {
     val sortedBw = bodyWeights.sortedBy { it.first }
     fun load(e: ProgressEntry): Float? {
@@ -189,7 +194,11 @@ fun buildProgressHistory(
     val exerciseWeights = HashMap<Long, DoubleArray>()
     val sessionWeeks = HashMap<ProgressNode, List<Int>>()
     for ((exId, byWeek) in weekly) {
-        val logged = byWeek.entries.map { indexOf(it.key) to ln(it.value.toDouble()) }.sortedBy { it.first }
+        val raw = byWeek.entries.map { indexOf(it.key) to it.value }.sortedBy { it.first }
+        val logged = raw.map { (i, v) ->
+            val best = if (peakWeeks > 1) raw.filter { it.first in (i - peakWeeks + 1)..i }.maxOf { it.second } else v
+            i to ln(best.toDouble())
+        }
         sessionWeeks[ProgressNode(ProgressLevel.EXERCISE, exId)] = logged.map { it.first }
         val level = arrayOfNulls<Double>(weekCount)
         for ((k, session) in logged.withIndex()) {
@@ -288,7 +297,9 @@ fun computeProgressTrends(
     windowWeeks: Int = 26,
     staleWeeks: Int = 8,
     maxGapWeeks: Int = 26,
+    peakWeeks: Int = 1,
 ): ProgressTrends =
-    buildProgressHistory(entries, bodyWeights, today, staleWeeks, maxGapWeeks)?.headerTrends(windowWeeks) ?: ProgressTrends()
+    buildProgressHistory(entries, bodyWeights, today, staleWeeks, maxGapWeeks, peakWeeks)
+        ?.headerTrends(windowWeeks) ?: ProgressTrends()
 
 internal fun weekStart(d: LocalDate): LocalDate = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))

@@ -236,4 +236,18 @@ class ProgressIndexTest {
         val expected = (100 * (exp(ln(106.0 / 100.0) / 2) - 1)).toFloat()
         assertEquals(expected, t.areas.getValue(1).changePct, 0.01f)
     }
+
+    @Test
+    fun bestOfFourWeeksHidesALightSessionButNotGains() {
+        // 100, a light 70, then 100 again: as logged the line dips mid-way; with the best of the last
+        // four weeks the light session is covered by the heavier one before it.
+        val entries = listOf(set(0, 100f, 1), set(1, 70f, 1), set(2, 100f, 1), set(3, 110f, 1))
+        val asLogged = computeProgressTrends(entries, emptyList(), today(3), windowWeeks = 4)
+        assertTrue(asLogged.areas.getValue(1).points[1] < 80f)
+        val smoothed = computeProgressTrends(entries, emptyList(), today(3), windowWeeks = 4, peakWeeks = 4)
+        val points = smoothed.areas.getValue(1).points
+        assertEquals(100f, points[1], 0.001f)
+        // A new high still shows straight away.
+        assertEquals(10f, points[3] - 100f, 0.01f)
+    }
 }
