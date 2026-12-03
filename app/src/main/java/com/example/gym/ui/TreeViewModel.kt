@@ -14,6 +14,7 @@ import com.example.gym.data.WeightConfig
 import com.example.gym.data.WeightMode
 import com.example.gym.data.weightConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -185,10 +186,22 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
      * logged. Recomputed off the main thread whenever an entry or body weight changes; cheap at
      * personal-log sizes.
      */
+    // Whether strength is taken as the best of the last 4 weeks instead of each week as logged (a
+    // way to compare; remembered across launches).
+    private val prefs = app.getSharedPreferences("liftlog_ui", android.content.Context.MODE_PRIVATE)
+    private val smoothingFlow = MutableStateFlow(prefs.getBoolean("progress_best_of_4", false))
+    val progressSmoothing: StateFlow<Boolean> = smoothingFlow
+
+    fun setProgressSmoothing(on: Boolean) {
+        smoothingFlow.value = on
+        prefs.edit().putBoolean("progress_best_of_4", on).apply()
+    }
+
     val progressHistory: StateFlow<ProgressHistory?> = combine(
         dao.observeProgressRows(),
         dao.observeBodyWeightHistory(),
-    ) { rows, bodyWeights ->
+        smoothingFlow,
+    ) { rows, bodyWeights, smoothing ->
         buildProgressHistory(
             entries = rows.map {
                 ProgressEntry(
@@ -199,6 +212,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
             },
             bodyWeights = bodyWeights.map { it.date to it.weight },
             today = LocalDate.now(),
+            peakWeeks = if (smoothing) 4 else 1,
         ) ?: ProgressHistory.EMPTY
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

@@ -225,6 +225,7 @@ fun ProgressScreen(onBack: () -> Unit, onOpenHistory: (Long) -> Unit, modifier: 
     val stack = vm.progressStack
     val current = stack.last()
     val range = vm.progressRange
+    val smoothing by vm.progressSmoothing.collectAsStateWithLifecycle()
 
     fun back() {
         if (!vm.progressBack()) onBack()
@@ -284,6 +285,8 @@ fun ProgressScreen(onBack: () -> Unit, onOpenHistory: (Long) -> Unit, modifier: 
                     history = h,
                     range = range,
                     onRange = vm::updateProgressRange,
+                    smoothing = smoothing,
+                    onSmoothing = vm::setProgressSmoothing,
                     onOpen = vm::progressPush,
                     onOpenHistory = onOpenHistory,
                 )
@@ -351,6 +354,8 @@ private fun NodePage(
     history: ProgressHistory,
     range: ProgressRange,
     onRange: (ProgressRange) -> Unit,
+    smoothing: Boolean,
+    onSmoothing: (Boolean) -> Unit,
     onOpen: (ProgressNode) -> Unit,
     onOpenHistory: (Long) -> Unit,
 ) {
@@ -494,6 +499,15 @@ private fun NodePage(
                 }
                 Spacer(Modifier.height(10.dp))
                 RangeSelector(range, onRange, Modifier.padding(horizontal = 12.dp))
+                // How an exercise's strength is read each week: as logged, or the best of the last
+                // four weeks (a light session or deload doesn't read as a drop until it persists).
+                SegmentedSelector(
+                    labels = listOf("Each week", "Best of 4 weeks"),
+                    selectedIndex = if (smoothing) 1 else 0,
+                    onSelect = { onSmoothing(it == 1) },
+                    verticalPadding = 4.dp,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
+                )
             }
         }
 
