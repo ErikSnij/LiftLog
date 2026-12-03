@@ -213,4 +213,27 @@ class ProgressIndexTest {
         assertEquals(10f, t.exercises.getValue(1).changePct, 0.01f)
         assertEquals(0f, t.exercises.getValue(2).changePct, 0.01f)
     }
+
+    @Test
+    fun aThinlyEvidencedFlukeCountsForLessThanSteadyTraining() {
+        // Exercise 1 is trained every week and climbs 10%; exercise 2 has two sessions 12 weeks apart
+        // with a 30% drop. Weighted equally the area would read about -12%; the fluke carries far
+        // less weight than the steady exercise, so the area stays close to flat...
+        val steady = (0..12).map { w -> set(w, 100f * Math.pow(1.1, w / 12.0).toFloat(), 1) }
+        val fluke = listOf(set(0, 100f, 2), set(12, 70f, 2))
+        val t = computeProgressTrends(steady + fluke, emptyList(), today(12))
+        val area = t.areas.getValue(1).changePct
+        assertTrue("area was $area", area > -4f && area < 0f)
+        // ...while the fluke's own line still shows the whole drop.
+        assertEquals(-30f, t.exercises.getValue(2).changePct, 0.01f)
+    }
+
+    @Test
+    fun equallyTrainedSiblingsStillCountEqually() {
+        val a = (0..6).map { set(it, 100f + it, 1) }
+        val b = (0..6).map { set(it, 200f, 2) }
+        val t = computeProgressTrends(a + b, emptyList(), today(6))
+        val expected = (100 * (exp(ln(106.0 / 100.0) / 2) - 1)).toFloat()
+        assertEquals(expected, t.areas.getValue(1).changePct, 0.01f)
+    }
 }
