@@ -804,10 +804,14 @@ private fun SessionChart(
     val yLo = floor(rawLo / step) * step
     val yHi = ceil(rawHi / step) * step
 
+    // The axis runs to today, not just to the last session, so a long gap since training shows as
+    // empty space on the right instead of the chart ending as if it were current.
     val firstDate = points.first().date
     val lastDate = points.last().date
-    val totalDays = ChronoUnit.DAYS.between(firstDate, lastDate).toFloat()
-    val ticks = remember(points) { dateTicks(firstDate, lastDate) }
+    val today = remember { LocalDate.now() }
+    val endDate = if (today.isAfter(lastDate)) today else lastDate
+    val totalDays = ChronoUnit.DAYS.between(firstDate, endDate).toFloat()
+    val ticks = remember(points) { dateTicks(firstDate, endDate) }
 
     // Same x mapping for drawing and for touch.
     fun xOfDate(d: LocalDate, width: Float, gutter: Float, pad: Float): Float {
@@ -869,7 +873,7 @@ private fun SessionChart(
         val tickPaint = android.graphics.Paint(axisPaint).apply { textAlign = android.graphics.Paint.Align.CENTER }
         val dateY = size.height - 4.dp.toPx()
         val tickLabels = if (ticks.isNotEmpty()) ticks.map { it.date to it.label }
-        else listOf(firstDate to formatMonthDay(firstDate), lastDate to formatMonthDay(lastDate)).distinct()
+        else listOf(firstDate to formatMonthDay(firstDate), endDate to formatMonthDay(endDate)).distinct()
         for ((date, label) in tickLabels) {
             val x = xOfDate(date, size.width, gutter, pad)
             if (ticks.isNotEmpty()) drawLine(gridColor.copy(alpha = 0.18f), Offset(x, top), Offset(x, bottom), 1.dp.toPx())
