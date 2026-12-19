@@ -18,6 +18,7 @@ data class ProgressRow(
     val weight: Float?,
     val extraKg: Float?,
     val addOnFactor: Float,
+    val bodyweightBase: Boolean,
     val exerciseId: Long,
     val areaId: Long,
     val muscleGroupId: Long,

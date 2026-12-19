@@ -212,9 +212,12 @@ fun HistoryScreen(exerciseId: Long, onBack: () -> Unit, modifier: Modifier = Mod
     // is shown in the hero; otherwise the latest session is.
     val sortedBW = remember(bodyWeights) { bodyWeights.sortedBy { it.date } }
     val savedFactor = exercise?.addOnFactor ?: 1f
+    val bodyweightBase = exercise?.bodyweightBase == true
     val addOnFactor = weighting ?: savedFactor
     val hasAddOn = history.any { it.extraKg != null }
-    val chart = remember(history, metric, sortedBW, addOnFactor) { chartData(history, metric, sortedBW, addOnFactor) }
+    val chart = remember(history, metric, sortedBW, addOnFactor, bodyweightBase) {
+        chartData(history, metric, sortedBW, addOnFactor, bodyweightBase)
+    }
     var pickedPoint by remember(exerciseId, metric) { mutableStateOf<Int?>(null) }
     val shownPoint = pickedPoint?.takeIf { it in chart.points.indices } ?: chart.points.lastIndex.takeIf { it >= 0 }
     val haptics = LocalHapticFeedback.current
@@ -265,6 +268,13 @@ fun HistoryScreen(exerciseId: Long, onBack: () -> Unit, modifier: Modifier = Mod
                     DropdownMenuItem(
                         text = { Text("Add-on weight for all entries…") },
                         onClick = { menuOpen = false; showBulkExtra = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (bodyweightBase) "✓ Weight is on top of body weight" else "Weight is on top of body weight") },
+                        onClick = {
+                            menuOpen = false
+                            scope.launch { dao.setBodyweightBase(exerciseId, !bodyweightBase) }
+                        },
                     )
                     if (hasAddOn) {
                         DropdownMenuItem(
@@ -454,7 +464,8 @@ fun HistoryScreen(exerciseId: Long, onBack: () -> Unit, modifier: Modifier = Mod
                     selected = if (selecting) entry.id in selectedIds else draft?.id == entry.id,
                     selecting = selecting,
                     addOnFactor = addOnFactor,
-                    bodyWeight = if (entry.weight == null) bodyWeightOn(sortedBW, entry.date) else null,
+                    bodyweightBase = bodyweightBase,
+                    bodyWeight = if (entry.weight == null || bodyweightBase) bodyWeightOn(sortedBW, entry.date) else null,
                     onClick = {
                         if (weighting != null) {
                             // The weighting panel is open: finish (Save / Cancel) that first.
@@ -632,13 +643,12 @@ private fun chartData(
     metric: Metric,
     sortedBW: List<BodyWeightEntity>,
     addOnFactor: Float,
+    bodyweightBase: Boolean,
 ): ChartData {
-    // The load actually lifted: pin/bar (or body weight) plus any hand-added extra.
-    fun resolvedWeight(e: LogEntryEntity): Float? {
-        val base = e.weight ?: bodyWeightOn(sortedBW, e.date)
-        // The add-on counts as many times its kilos as the exercise's add-on weighting says.
-        return effectiveWeight(base, e.extraKg, addOnFactor)
-    }
+    // The load actually lifted: pin/bar (or body weight, or body weight plus the logged weight)
+    // plus any hand-added extra, which counts as many times its kilos as the add-on weighting says.
+    fun resolvedWeight(e: LogEntryEntity): Float? =
+        analysisLoad(e.weight, bodyWeightOn(sortedBW, e.date), e.extraKg, addOnFactor, bodyweightBase)
     val maxWeightEver = if (metric == Metric.REPS_AT_MAX) history.mapNotNull(::resolvedWeight).maxOrNull() else null
     val points = history.sortedBy { it.date }.mapNotNull { e ->
         val w = resolvedWeight(e)
@@ -651,16 +661,18 @@ private fun chartData(
             }
         } ?: return@mapNotNull null
         val extra = e.extraKg?.let { "+${trimFloat(it)}" } ?: ""
-        val bw = if (e.weight == null) bodyWeightOn(sortedBW, e.date) else null
+        val bw = if (e.weight == null || bodyweightBase) bodyWeightOn(sortedBW, e.date) else null
         ChartPoint(
             date = e.date,
             value = v,
             label = "${e.reps?.let(::trimFloat) ?: "?"}×" + when {
+                bodyweightBase && bw != null ->
+                    if (e.weight != null) "${round1(bw)}+${trimFloat(e.weight)}" else "${round1(bw)} BW"
                 e.weight != null -> trimFloat(e.weight)
                 bw != null -> "${round1(bw)} BW"
                 else -> "BW"
             } + extra,
-            set = formatValue(e.reps, e.weight, bw) + if (extra.isEmpty()) "" else " $extra",
+            set = formatValue(e.reps, e.weight, bw, bodyweightBase) + if (extra.isEmpty()) "" else " $extra",
         )
     }
     return ChartData(metric, points, maxWeightEver)
@@ -1085,6 +1097,7 @@ private fun EntryRow(
     selected: Boolean,
     selecting: Boolean,
     addOnFactor: Float,
+    bodyweightBase: Boolean,
     bodyWeight: Float?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -1122,12 +1135,12 @@ private fun EntryRow(
                 modifier = Modifier.width(96.dp),
             )
             Text(
-                formatValue(entry.reps, entry.weight, bodyWeight) + (entry.extraKg?.let { " +${trimFloat(it)}" } ?: ""),
+                formatValue(entry.reps, entry.weight, bodyWeight, bodyweightBase) + (entry.extraKg?.let { " +${trimFloat(it)}" } ?: ""),
                 fontSize = 14.5.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
-            val oneRm = epley(entry.reps, effectiveWeight(entry.weight ?: bodyWeight, entry.extraKg, addOnFactor))
+            val oneRm = epley(entry.reps, analysisLoad(entry.weight, bodyWeight, entry.extraKg, addOnFactor, bodyweightBase))
             if (oneRm != null) {
                 Text("1RM ${round1(oneRm)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

@@ -15,10 +15,18 @@ internal fun trimFloat(value: Float): String =
  * "reps × weight" with the seed's null conventions: null weight → BW, null reps → ?. A bodyweight
  * set shows the body weight it was done at ("6 × 82 BW") when [bodyWeight] is known.
  */
-internal fun formatValue(reps: Float?, weight: Float?, bodyWeight: Float? = null): String {
-    if (reps == null && weight == null) return "—"
+internal fun formatValue(
+    reps: Float?,
+    weight: Float?,
+    bodyWeight: Float? = null,
+    bodyweightBase: Boolean = false,
+): String {
+    if (reps == null && weight == null && !(bodyweightBase && bodyWeight != null)) return "—"
     val r = reps?.let(::trimFloat) ?: "?"
     val w = when {
+        // Weight on top of body weight: "91+30", or "91 BW" for none.
+        bodyweightBase && bodyWeight != null ->
+            if (weight != null) "${round1(bodyWeight)}+${trimFloat(weight)}" else "${round1(bodyWeight)} BW"
         weight != null -> trimFloat(weight)
         bodyWeight != null -> "${round1(bodyWeight)} BW"
         else -> "BW"
@@ -112,6 +120,25 @@ internal fun totalWeight(weight: Float?, extraKg: Float?): Float? =
  */
 internal fun effectiveWeight(weight: Float?, extraKg: Float?, addOnFactor: Float): Float? =
     totalWeight(weight, extraKg?.let { it * addOnFactor })
+
+/**
+ * The whole load of a set for analysis. Normally the logged [weight] (or [bodyWeight] when none was
+ * logged: a bodyweight set); for an exercise whose weight is on top of body weight
+ * ([bodyweightBase]) it is body weight plus the logged weight (none = body weight alone). Any
+ * add-on counts as [effectiveWeight] says. Null when no load can be worked out.
+ */
+internal fun analysisLoad(
+    weight: Float?,
+    bodyWeight: Float?,
+    extraKg: Float?,
+    addOnFactor: Float,
+    bodyweightBase: Boolean = false,
+): Float? {
+    val base = if (bodyweightBase) {
+        if (bodyWeight != null) bodyWeight + (weight ?: 0f) else weight
+    } else weight ?: bodyWeight
+    return effectiveWeight(base, extraKg, addOnFactor)
+}
 
 /** Round to 1 decimal place and trim a trailing ".0" (avoids float-artifact labels). */
 internal fun round1(value: Float): String = trimFloat(Math.round(value * 10f) / 10f)

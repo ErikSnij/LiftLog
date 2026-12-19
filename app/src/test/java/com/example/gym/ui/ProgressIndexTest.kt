@@ -250,4 +250,17 @@ class ProgressIndexTest {
         // A new high still shows straight away.
         assertEquals(10f, points[3] - 100f, 0.01f)
     }
+
+    @Test
+    fun weightOnTopOfBodyWeightIsAddedToIt() {
+        // Weighted dips: "30" means body weight (90) + 30, and an unweighted set is body weight alone.
+        val bw = listOf(monday to 90f)
+        fun e(week: Int, weight: Float?, base: Boolean) =
+            ProgressEntry(monday.plusWeeks(week.toLong()), 0f, weight, null, 1, 1, 1, 1, bodyweightBase = base)
+        val onTop = computeProgressTrends(listOf(e(0, 30f, true), e(1, null, true)), bw, today(1))
+        assertEquals((90f / 120f - 1f) * 100f, onTop.areas.getValue(1).changePct, 0.01f)
+        // Read as the whole load instead, the unweighted set looks like a jump from 30 to body weight.
+        val asWhole = computeProgressTrends(listOf(e(0, 30f, false), e(1, null, false)), bw, today(1))
+        assertEquals(200f, asWhole.areas.getValue(1).changePct, 0.01f)
+    }
 }

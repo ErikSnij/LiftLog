@@ -30,6 +30,8 @@ data class ProgressEntry(
     val categoryId: Long,
     /** The exercise's add-on weighting (see ExerciseEntity.addOnFactor); 1 = as logged. */
     val addOnFactor: Float = 1f,
+    /** The exercise's weight is on top of body weight (see ExerciseEntity.bodyweightBase). */
+    val bodyweightBase: Boolean = false,
 )
 
 /** The levels of the tree, top to bottom. */
@@ -164,9 +166,9 @@ fun buildProgressHistory(
 ): ProgressHistory? {
     val sortedBw = bodyWeights.sortedBy { it.first }
     fun load(e: ProgressEntry): Float? {
-        // Same rule as the History chart: a BW set uses the latest body weight on or before it.
-        val base = e.weight ?: sortedBw.lastOrNull { !it.first.isAfter(e.date) }?.second
-        return effectiveWeight(base, e.extraKg, e.addOnFactor)
+        // Same rule as the History chart: body weight is the latest on or before the set.
+        val bodyWeight = sortedBw.lastOrNull { !it.first.isAfter(e.date) }?.second
+        return analysisLoad(e.weight, bodyWeight, e.extraKg, e.addOnFactor, e.bodyweightBase)
     }
 
     // Best e1RM per exercise per week.

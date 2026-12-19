@@ -48,6 +48,8 @@ data class ExportExercise(
     val addOnWeight: Boolean = false,
     /** Add-on weighting for analysis; 1 = as logged (omitted from older exports). */
     val addOnFactor: Float = 1f,
+    /** Logged weight is on top of body weight (omitted from older exports). */
+    val bodyweightBase: Boolean = false,
     val setRows: List<ExportSetRow>,
 )
 
@@ -93,6 +95,7 @@ object Exporter {
                                             archived = e.archived,
                                             addOnWeight = e.addOnWeight,
                                             addOnFactor = e.addOnFactor,
+                                            bodyweightBase = e.bodyweightBase,
                                             weightConfig = e.weightConfig().takeIf { it.mode != WeightMode.DEFAULT }?.let { c ->
                                                 ExportWeightConfig(
                                                     mode = c.mode.name,
