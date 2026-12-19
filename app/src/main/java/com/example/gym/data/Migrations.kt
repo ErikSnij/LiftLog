@@ -245,6 +245,18 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
     }
 }
 
+/**
+ * v11 → v12: per-exercise "weight is on top of body weight" (exercise.bodyweightBase). Switched on
+ * for exercises named "Weighted …" (weighted dips / pull-ups), which are logged that way; the
+ * switch can be changed per exercise.
+ */
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `exercise` ADD COLUMN `bodyweightBase` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE `exercise` SET `bodyweightBase` = 1 WHERE lower(`name`) LIKE 'weighted %'")
+    }
+}
+
 val MIGRATION_9_10 = object : Migration(9, 10) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `exercise` ADD COLUMN `addOnWeight` INTEGER NOT NULL DEFAULT 0")

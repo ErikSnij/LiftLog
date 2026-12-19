@@ -429,6 +429,7 @@ fun TreeScreen(
                                             isFirstRow = index == 0,
                                             rowCount = rows.size,
                                             addOnWeight = exercise.addOnWeight,
+                                            bodyweightBase = exercise.bodyweightBase,
                                             onDismiss = vm::closeMenu,
                                             onEditNote = {
                                                 vm.showDialog(TreeViewModel.RowDialog.EditNote(row.id, row.note))
@@ -445,6 +446,9 @@ fun TreeScreen(
                                                 vm.promptWeightIncrements(exercise.id, exercise.weightConfig)
                                             },
                                             onToggleAddOn = { vm.setAddOnWeight(exercise.id, !exercise.addOnWeight) },
+                                            onToggleBodyweightBase = {
+                                                vm.setBodyweightBase(exercise.id, !exercise.bodyweightBase)
+                                            },
                                             onMoveExercise = { vm.promptMoveExercise(exercise.id) },
                                         )
                                     }
@@ -1526,6 +1530,7 @@ private fun RowMenu(
     isFirstRow: Boolean,
     rowCount: Int,
     addOnWeight: Boolean,
+    bodyweightBase: Boolean,
     onDismiss: () -> Unit,
     onEditNote: () -> Unit,
     onRename: () -> Unit,
@@ -1536,6 +1541,7 @@ private fun RowMenu(
     onDeleteExercise: () -> Unit,
     onWeightIncrements: () -> Unit,
     onToggleAddOn: () -> Unit,
+    onToggleBodyweightBase: () -> Unit,
     onMoveExercise: () -> Unit,
 ) {
     ContextMenu(expanded, onDismiss) {
@@ -1559,6 +1565,17 @@ private fun RowMenu(
                         Switch(
                             checked = addOnWeight,
                             onCheckedChange = { onToggleAddOn() },
+                            modifier = Modifier.scale(0.72f),
+                        )
+                    },
+                )
+                MenuAction(
+                    text = "Weight on top of body weight",
+                    onClick = onToggleBodyweightBase,
+                    trailing = {
+                        Switch(
+                            checked = bodyweightBase,
+                            onCheckedChange = { onToggleBodyweightBase() },
                             modifier = Modifier.scale(0.72f),
                         )
                     },

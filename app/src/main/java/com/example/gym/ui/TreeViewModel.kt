@@ -46,6 +46,7 @@ data class ExerciseUi(
     val archived: Boolean = false,
     val weightConfig: WeightConfig = WeightConfig(),
     val addOnWeight: Boolean = false,
+    val bodyweightBase: Boolean = false,
 )
 
 data class AreaUi(
@@ -158,6 +159,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
                             exercise.archived,
                             exercise.weightConfig(),
                             exercise.addOnWeight,
+                            exercise.bodyweightBase,
                         )
                     }.sortedWith(compareByDescending { it.lastPerformed })
                     AreaUi(area.id, area.name, areaLastById[area.id], exerciseUis)
@@ -208,6 +210,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
                     it.date, it.reps, it.weight, it.extraKg,
                     it.exerciseId, it.areaId, it.muscleGroupId, it.categoryId,
                     addOnFactor = it.addOnFactor,
+                    bodyweightBase = it.bodyweightBase,
                 )
             },
             bodyWeights = bodyWeights.map { it.date to it.weight },
@@ -409,6 +412,10 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Row-menu switch: whether this exercise tracks a hand-added weight (shown in rows, editable inline). */
+    fun setBodyweightBase(exerciseId: Long, enabled: Boolean) {
+        viewModelScope.launch { dao.setBodyweightBase(exerciseId, enabled) }
+    }
+
     fun setAddOnWeight(exerciseId: Long, enabled: Boolean) {
         viewModelScope.launch { dao.setAddOnWeight(exerciseId, enabled) }
     }

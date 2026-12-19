@@ -112,6 +112,13 @@ data class ExerciseEntity(
      * its kilos. 1 = as logged. Logged values themselves are never changed by it.
      */
     val addOnFactor: Float = 1f,
+    /**
+     * Whether the logged weight is added on top of the lifter's body weight (weighted dips and
+     * pull-ups: "+30" means body weight plus 30), rather than the whole load. Analysis then reads
+     * each set's load as the body weight on that day plus the logged weight (none = body weight
+     * alone). Logged values themselves are never changed by it.
+     */
+    val bodyweightBase: Boolean = false,
 )
 
 /**

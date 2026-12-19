@@ -244,6 +244,9 @@ interface LiftLogDao {
     @Query("UPDATE exercise SET addOnFactor = :factor WHERE id = :exerciseId")
     suspend fun setAddOnFactor(exerciseId: Long, factor: Float)
 
+    @Query("UPDATE exercise SET bodyweightBase = :enabled WHERE id = :exerciseId")
+    suspend fun setBodyweightBase(exerciseId: Long, enabled: Boolean)
+
     /**
      * Every log entry with the exercise / area / muscle group / category it belongs to, for the
      * progress index. Archived exercises are included: their history still counts.
@@ -251,7 +254,7 @@ interface LiftLogDao {
     @Query(
         """
         SELECT le.date AS date, le.reps AS reps, le.weight AS weight, le.extraKg AS extraKg,
-               e.addOnFactor AS addOnFactor,
+               e.addOnFactor AS addOnFactor, e.bodyweightBase AS bodyweightBase,
                e.id AS exerciseId, a.id AS areaId, mg.id AS muscleGroupId, mg.categoryId AS categoryId
         FROM log_entry le
         JOIN set_row sr ON sr.id = le.setRowId

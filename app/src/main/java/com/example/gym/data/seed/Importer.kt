@@ -52,6 +52,7 @@ object Importer {
                                         archived = ex.archived,
                                         addOnWeight = ex.addOnWeight,
                                         addOnFactor = ex.addOnFactor,
+                                        bodyweightBase = ex.bodyweightBase,
                                         weightMode = wc?.let { runCatching { WeightMode.valueOf(it.mode) }.getOrNull() }
                                             ?: WeightMode.DEFAULT,
                                         weightStepKg = wc?.stepKg,
