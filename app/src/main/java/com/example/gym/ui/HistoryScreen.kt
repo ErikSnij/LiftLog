@@ -99,7 +99,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
-import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -465,6 +464,8 @@ fun HistoryScreen(exerciseId: Long, onBack: () -> Unit, modifier: Modifier = Mod
                     selecting = selecting,
                     addOnFactor = addOnFactor,
                     bodyweightBase = bodyweightBase,
+                    // Only known while Reps @ Max is the chosen metric.
+                    repsAtMaxOf = chart.maxWeight,
                     bodyWeight = if (entry.weight == null || bodyweightBase) bodyWeightOn(sortedBW, entry.date) else null,
                     onClick = {
                         if (weighting != null) {
@@ -812,7 +813,8 @@ private fun SessionChart(
     val span = maxOf(hi - lo, abs(mid) * 0.12f, 1f)
     val rawLo = (mid - span * 0.65f).let { if (lo >= 0f) it.coerceAtLeast(0f) else it }
     val rawHi = mid + span * 0.65f
-    val step = niceAxisStep((rawHi - rawLo) / 3f)
+    // Fine enough gridlines that snapping to them doesn't leave half the height empty.
+    val step = niceAxisStep((rawHi - rawLo) / 5f)
     val yLo = floor(rawLo / step) * step
     val yHi = ceil(rawHi / step) * step
 
@@ -822,16 +824,17 @@ private fun SessionChart(
     val lastDate = points.last().date
     val today = remember { LocalDate.now() }
     val endDate = if (today.isAfter(lastDate)) today else lastDate
-    val totalDays = ChronoUnit.DAYS.between(firstDate, endDate).toFloat()
     val ticks = remember(points) { dateTicks(firstDate, endDate) }
 
-    // Same x mapping for drawing and for touch.
-    fun xOfDate(d: LocalDate, width: Float, gutter: Float, pad: Float): Float {
-        val w = width - gutter
-        return if (totalDays <= 0f) w / 2 else pad + (w - 2 * pad) * ChronoUnit.DAYS.between(firstDate, d) / totalDays
+    // Same x mapping for drawing and for touch: by date, but never so close that two sessions (and
+    // their set labels) land on top of each other.
+    val minGapPx = with(density) { 38.dp.toPx() }
+    fun axisFor(width: Float, gutter: Float, pad: Float) =
+        SessionAxis(points.map { it.date }, endDate, width - gutter - 2 * pad, minGapPx)
+    fun nearest(x: Float, width: Float, gutter: Float, pad: Float): Int {
+        val axis = axisFor(width, gutter, pad)
+        return (0 until n).minByOrNull { abs(pad + axis.x(points[it].date) - x) } ?: 0
     }
-    fun nearest(x: Float, width: Float, gutter: Float, pad: Float): Int =
-        (0 until n).minByOrNull { abs(xOfDate(points[it].date, width, gutter, pad) - x) } ?: 0
 
     Canvas(
         modifier = modifier
@@ -861,7 +864,9 @@ private fun SessionChart(
         val right = size.width - gutter
         val top = topGutter.toPx()
         val bottom = size.height - bottomGutter.toPx()
-        fun xOf(i: Int) = xOfDate(points[i].date, size.width, gutter, pad)
+        val axis = axisFor(size.width, gutter, pad)
+        val sessionX = FloatArray(n) { pad + axis.x(points[it].date) }
+        fun xOf(i: Int) = sessionX[i]
         fun yOf(v: Float) = bottom - (v - yLo) / (yHi - yLo) * (bottom - top)
 
         val axisPaint = android.graphics.Paint().apply {
@@ -886,11 +891,16 @@ private fun SessionChart(
         val dateY = size.height - 4.dp.toPx()
         val tickLabels = if (ticks.isNotEmpty()) ticks.map { it.date to it.label }
         else listOf(firstDate to formatMonthDay(firstDate), endDate to formatMonthDay(endDate)).distinct()
+        var labelledTo = Float.NEGATIVE_INFINITY
         for ((date, label) in tickLabels) {
-            val x = xOfDate(date, size.width, gutter, pad)
+            val x = pad + axis.x(date)
             if (ticks.isNotEmpty()) drawLine(gridColor.copy(alpha = 0.18f), Offset(x, top), Offset(x, bottom), 1.dp.toPx())
             val half = tickPaint.measureText(label) / 2
-            drawIntoCanvas { it.nativeCanvas.drawText(label, x.coerceIn(half, right - half), dateY, tickPaint) }
+            val labelX = x.coerceIn(half, right - half)
+            // Long gaps give up room to close-together sessions, so their ticks can get tight.
+            if (labelX - half < labelledTo + 3.dp.toPx()) continue
+            labelledTo = labelX + half
+            drawIntoCanvas { it.nativeCanvas.drawText(label, labelX, dateY, tickPaint) }
         }
 
         // The line through every session: smooth, but never overshooting a real value.
@@ -1099,6 +1109,8 @@ private fun EntryRow(
     addOnFactor: Float,
     bodyweightBase: Boolean,
     bodyWeight: Float?,
+    /** Set to show the set as reps at this load (Reps @ Max) instead of its estimated 1RM. */
+    repsAtMaxOf: Float?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -1141,8 +1153,13 @@ private fun EntryRow(
                 modifier = Modifier.weight(1f),
             )
             val oneRm = epley(entry.reps, analysisLoad(entry.weight, bodyWeight, entry.extraKg, addOnFactor, bodyweightBase))
-            if (oneRm != null) {
-                Text("1RM ${round1(oneRm)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val result = when {
+                oneRm == null -> null
+                repsAtMaxOf != null -> repsAtWeight(oneRm, repsAtMaxOf)?.let { "${round1(it)} @ max" }
+                else -> "1RM ${round1(oneRm)}"
+            }
+            if (result != null) {
+                Text(result, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (!isLast) {
