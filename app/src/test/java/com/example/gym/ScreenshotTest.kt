@@ -53,6 +53,15 @@ class ScreenshotTest {
     }
 
     @Test
+    fun treeWhileTyping() {
+        compose.showTree()
+        compose.openMuscle("Chest", "Chest")
+        compose.await("6 × 77.5").performClick()
+        compose.await("77.5").performClick()
+        capture("tree_typing")
+    }
+
+    @Test
     fun history() {
         compose.showHistory(log.exerciseId("Bench press", "Chest"))
         compose.await("HISTORY (12)")
@@ -64,6 +73,14 @@ class ScreenshotTest {
         compose.showHistory(log.exerciseId("Pulldown", "Lats"))
         compose.await("7 × 66").performClick()
         capture("history_editing")
+    }
+
+    @Test
+    fun historyWhileAdding() {
+        compose.showHistory(log.exerciseId("Bench press", "Chest"))
+        compose.await("HISTORY (12)")
+        compose.await("+ Add").performClick()
+        capture("history_adding")
     }
 
     @Test

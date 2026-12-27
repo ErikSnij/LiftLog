@@ -1,5 +1,8 @@
 package com.example.gym.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.key
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -198,7 +201,8 @@ fun HistoryScreen(exerciseId: Long, onBack: () -> Unit, modifier: Modifier = Mod
     }
 
     fun newDraft(): LogEntryEntity? {
-        val srId = firstSetRowId ?: return null
+        // Starts as a copy of the latest set, so it belongs to that set's row too.
+        val srId = history.firstOrNull()?.setRowId ?: firstSetRowId ?: return null
         return LogEntryEntity(
             setRowId = srId,
             reps = history.firstOrNull()?.reps,
@@ -350,55 +354,73 @@ fun HistoryScreen(exerciseId: Long, onBack: () -> Unit, modifier: Modifier = Mod
         }
 
         if (weighting == null) draft?.let { d ->
-            EntryEditor(
-                draft = d,
-                isNew = d.id == 0L,
-                weightConfig = weightConfig,
-                addOnEnabled = exercise?.addOnWeight == true,
-                onRepsSelected = { draft = draft?.copy(reps = it) },
-                onWeightSelected = { draft = draft?.copy(weight = it) },
-                onExtraSelected = { draft = draft?.copy(extraKg = it) },
-                onDateShift = { days -> draft = draft?.let { it.copy(date = it.date.plusDays(days)) } },
-                onYearShift = { years -> draft = draft?.let { it.copy(date = it.date.plusYears(years)) } },
-                onSave = {
-                    val isNew = d.id == 0L
-                    // The entry may have been date-shifted — re-queue whichever day it used to
-                    // belong to as well, so that day's (now smaller) session gets re-delivered too.
-                    val previousDate = if (!isNew) history.find { it.id == d.id }?.date else null
-                    scope.launch {
-                        if (isNew) dao.insertLogEntry(d) else dao.updateLogEntry(d)
-                        // Using an add-on at all means this exercise tracks one.
-                        if (d.extraKg != null) dao.setAddOnWeight(exerciseId, true)
-                        dao.enqueueDateForSync(SyncQueueEntity(date = d.date))
-                        if (previousDate != null && previousDate != d.date) {
-                            dao.enqueueDateForSync(SyncQueueEntity(date = previousDate))
+            // Per entry: the wheels keep their own position, so another entry needs new ones.
+            key(d.id, d.setRowId) {
+                EntryEditor(
+                    draft = d,
+                    isNew = d.id == 0L,
+                    // Rows are rep schemes (a single, a set of six): each one's latest set to start from.
+                    startFrom = if (d.id == 0L) history.distinctBy { it.setRowId }.sortedBy { it.setRowId } else emptyList(),
+                    onStartFrom = { draft = it.copy(id = 0, date = d.date) },
+                    weightConfig = weightConfig,
+                    addOnEnabled = exercise?.addOnWeight == true,
+                    onRepsSelected = { draft = draft?.copy(reps = it) },
+                    onWeightSelected = { draft = draft?.copy(weight = it) },
+                    onExtraSelected = { draft = draft?.copy(extraKg = it) },
+                    onDateShift = { days -> draft = draft?.let { it.copy(date = it.date.plusDays(days)) } },
+                    onYearShift = { years -> draft = draft?.let { it.copy(date = it.date.plusYears(years)) } },
+                    onSave = {
+                        val isNew = d.id == 0L
+                        // A row has one entry per day (the tree updates that one). Keep both the entry
+                        // that is there and this edit.
+                        val taken = history.find { it.id != d.id && it.setRowId == d.setRowId && it.date == d.date }
+                        if (taken != null) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    message = "Not saved: ${formatDate(d.date)} already has ${formatValue(taken.reps, taken.weight)}",
+                                    duration = SnackbarDuration.Short,
+                                )
+                            }
+                            return@EntryEditor
                         }
-                        TrainHubSyncWorker.requestImmediateSync(context)
-                    }
-                    draft = null
-                },
-                onDelete = {
-                    val deleted = d
-                    draft = null
-                    scope.launch {
-                        dao.deleteLogEntry(deleted.id)
-                        dao.enqueueDateForSync(SyncQueueEntity(date = deleted.date))
-                        TrainHubSyncWorker.requestImmediateSync(context)
-                        val res = snackbarHostState.showSnackbar(
-                            message = "Entry deleted",
-                            actionLabel = "Undo",
-                            duration = SnackbarDuration.Short,
-                        )
-                        // Re-insert with the original id so the chart/history restore exactly.
-                        if (res == SnackbarResult.ActionPerformed) {
-                            dao.insertLogEntry(deleted)
-                            dao.enqueueDateForSync(SyncQueueEntity(date = deleted.date))
+                        // The entry may have been date-shifted — re-queue whichever day it used to
+                        // belong to as well, so that day's (now smaller) session gets re-delivered too.
+                        val previousDate = if (!isNew) history.find { it.id == d.id }?.date else null
+                        scope.launch {
+                            if (isNew) dao.insertLogEntry(d) else dao.updateLogEntry(d)
+                            // Using an add-on at all means this exercise tracks one.
+                            if (d.extraKg != null) dao.setAddOnWeight(exerciseId, true)
+                            dao.enqueueDateForSync(SyncQueueEntity(date = d.date))
+                            if (previousDate != null && previousDate != d.date) {
+                                dao.enqueueDateForSync(SyncQueueEntity(date = previousDate))
+                            }
                             TrainHubSyncWorker.requestImmediateSync(context)
                         }
-                    }
-                },
-                onCancel = { draft = null },
-            )
+                        draft = null
+                    },
+                    onDelete = {
+                        val deleted = d
+                        draft = null
+                        scope.launch {
+                            dao.deleteLogEntry(deleted.id)
+                            dao.enqueueDateForSync(SyncQueueEntity(date = deleted.date))
+                            TrainHubSyncWorker.requestImmediateSync(context)
+                            val res = snackbarHostState.showSnackbar(
+                                message = "Entry deleted",
+                                actionLabel = "Undo",
+                                duration = SnackbarDuration.Short,
+                            )
+                            // Re-insert with the original id so the chart/history restore exactly.
+                            if (res == SnackbarResult.ActionPerformed) {
+                                dao.insertLogEntry(deleted)
+                                dao.enqueueDateForSync(SyncQueueEntity(date = deleted.date))
+                                TrainHubSyncWorker.requestImmediateSync(context)
+                            }
+                        }
+                    },
+                    onCancel = { draft = null },
+                )
+            }
         }
 
         Box(Modifier.alpha(listDim)) {
@@ -1298,6 +1320,8 @@ private fun AddOnWeightingPanel(
 private fun EntryEditor(
     draft: LogEntryEntity,
     isNew: Boolean = false,
+    startFrom: List<LogEntryEntity>,
+    onStartFrom: (LogEntryEntity) -> Unit,
     weightConfig: WeightConfig,
     addOnEnabled: Boolean,
     onRepsSelected: (Float?) -> Unit,
@@ -1317,6 +1341,30 @@ private fun EntryEditor(
         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp),
     ) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+        if (startFrom.size > 1) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).horizontalScroll(rememberScrollState()),
+            ) {
+                startFrom.forEach { set ->
+                    val chosen = set.setRowId == draft.setRowId
+                    Text(
+                        formatValue(set.reps, set.weight),
+                        fontSize = 13.sp,
+                        fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (chosen) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceContainerHighest,
+                            )
+                            .clickable { if (!chosen) onStartFrom(set) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             WheelOrTypeField(
                 items = repsValues,

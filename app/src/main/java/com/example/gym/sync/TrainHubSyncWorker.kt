@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Periodically delivers queued (unsynced) days to TrainHub. The PC running TrainHub may be
  * asleep or unreachable over Tailscale, so failures are expected and not fatal: each date stays
- * queued (synced=false) until a 201 actually lands, and the worker itself asks WorkManager for a
+ * queued (synced=false) until the server confirms it, and the worker itself asks WorkManager for a
  * backoff-scheduled retry whenever a transient (network or 5xx) failure occurs, on top of the
  * normal periodic cadence.
  */
@@ -40,20 +40,20 @@ class TrainHubSyncWorker(context: Context, params: WorkerParameters) : Coroutine
 
         var transientFailure = false
         for (queued in pendingSessions) {
-            transientFailure = transientFailure or deliverOne(dao, queued.date)
+            transientFailure = transientFailure or deliverOne(dao, queued.id, queued.date)
         }
         for (queued in pendingBodyMetrics) {
-            transientFailure = transientFailure or deliverBodyMetricsOne(dao, queued.date)
+            transientFailure = transientFailure or deliverBodyMetricsOne(dao, queued.id, queued.date)
         }
         return if (transientFailure) Result.retry() else Result.success()
     }
 
     /** Delivers one date's session. Returns true if the failure was transient (worth a fast retry). */
-    private suspend fun deliverOne(dao: LiftLogDao, date: LocalDate): Boolean {
+    private suspend fun deliverOne(dao: LiftLogDao, queueId: Long, date: LocalDate): Boolean {
         val entries = dao.entriesForDate(date)
         if (entries.isEmpty()) {
             // Everything for this date was deleted since it was queued — nothing left to report.
-            dao.markSynced(date)
+            dao.markSynced(queueId)
             return false
         }
 
@@ -94,27 +94,28 @@ class TrainHubSyncWorker(context: Context, params: WorkerParameters) : Coroutine
 
         return try {
             val response = TrainHubClient.api.postStrengthSession(body)
-            if (response.code() == 201) {
-                dao.markSynced(date)
+            // 201 for a new day; an update of one already sent may well be answered with a 200.
+            if (response.isSuccessful) {
+                dao.markSynced(queueId)
                 false
             } else {
-                dao.recordSyncFailure(date, System.currentTimeMillis(), "HTTP ${response.code()}")
+                dao.recordSyncFailure(queueId, System.currentTimeMillis(), "HTTP ${response.code()}")
                 // 5xx is worth a fast retry; a persistent 4xx (bad request/auth) won't fix itself
                 // by hammering the server, so just leave it queued for the next normal period.
                 response.code() in 500..599
             }
         } catch (e: IOException) {
-            dao.recordSyncFailure(date, System.currentTimeMillis(), e.message)
+            dao.recordSyncFailure(queueId, System.currentTimeMillis(), e.message)
             true
         }
     }
 
     /** Delivers one date's body weight. Returns true if the failure was transient (worth a fast retry). */
-    private suspend fun deliverBodyMetricsOne(dao: LiftLogDao, date: LocalDate): Boolean {
+    private suspend fun deliverBodyMetricsOne(dao: LiftLogDao, queueId: Long, date: LocalDate): Boolean {
         val entry = dao.getBodyWeightForDate(date)
         if (entry == null) {
             // Deleted since it was queued — nothing left to report.
-            dao.markBodyMetricsSynced(date)
+            dao.markBodyMetricsSynced(queueId)
             return false
         }
 
@@ -122,14 +123,14 @@ class TrainHubSyncWorker(context: Context, params: WorkerParameters) : Coroutine
         return try {
             val response = TrainHubClient.api.postBodyMetrics(body)
             if (response.isSuccessful) {
-                dao.markBodyMetricsSynced(date)
+                dao.markBodyMetricsSynced(queueId)
                 false
             } else {
-                dao.recordBodyMetricsSyncFailure(date, System.currentTimeMillis(), "HTTP ${response.code()}")
+                dao.recordBodyMetricsSyncFailure(queueId, System.currentTimeMillis(), "HTTP ${response.code()}")
                 response.code() in 500..599
             }
         } catch (e: IOException) {
-            dao.recordBodyMetricsSyncFailure(date, System.currentTimeMillis(), e.message)
+            dao.recordBodyMetricsSyncFailure(queueId, System.currentTimeMillis(), e.message)
             true
         }
     }

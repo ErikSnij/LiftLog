@@ -282,7 +282,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
         savedScrollOffset = offset
     }
 
-    // ---- Collapse state (in-memory; resets on restart) -------------------
+    // ---- Collapse state (what is open is remembered for the day) ---------
 
     var collapsedMuscleGroups by mutableStateOf<Set<Long>>(emptySet())
         private set
@@ -292,20 +292,45 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleMuscleGroup(id: Long) {
         collapsedMuscleGroups = if (id in collapsedMuscleGroups) collapsedMuscleGroups - id
         else collapsedMuscleGroups + id
+        // A group with one muscle in it has nothing to choose from: open that too.
+        if (id !in collapsedMuscleGroups) {
+            tree.value.categories.flatMap { it.muscleGroups }.find { it.id == id }?.areas?.singleOrNull()
+                ?.let { collapsedAreas = collapsedAreas - it.id }
+        }
+        saveOpenSections()
     }
 
     fun toggleArea(id: Long) {
         collapsedAreas = if (id in collapsedAreas) collapsedAreas - id
         else collapsedAreas + id
+        saveOpenSections()
     }
 
     fun toggleCollapseAllMuscleGroups() {
         val allIds = tree.value.categories.flatMap { it.muscleGroups }.map { it.id }.toSet()
         collapsedMuscleGroups = if (collapsedMuscleGroups.containsAll(allIds)) emptySet()
         else allIds
+        saveOpenSections()
     }
 
-    // Both collapsible levels start fully collapsed on first load (once, when real data first
+    /**
+     * Remembers what is open, so the app being ended between two sets doesn't close it all. Only
+     * for the day: the next workout is mostly other muscles.
+     */
+    private fun saveOpenSections() {
+        val groups = tree.value.categories.flatMap { it.muscleGroups }
+        prefs.edit()
+            .putLong("open_day", currentDate().toEpochDay())
+            .putStringSet("open_groups", groups.map { it.id }.minus(collapsedMuscleGroups).mapTo(HashSet()) { "$it" })
+            .putStringSet("open_areas", groups.flatMap { it.areas }.map { it.id }.minus(collapsedAreas).mapTo(HashSet()) { "$it" })
+            .apply()
+    }
+
+    private fun openToday(key: String): Set<Long> =
+        if (prefs.getLong("open_day", -1) != currentDate().toEpochDay()) emptySet()
+        else prefs.getStringSet(key, null).orEmpty().mapNotNullTo(HashSet()) { it.toLongOrNull() }
+
+    // Both collapsible levels start collapsed, but for what was open earlier today (once, when real data first
     // arrives) — after that this never fires again, so it doesn't fight the user's own
     // expand/collapse taps on later tree updates (e.g. adding a new exercise).
     private var defaultCollapseApplied = false
@@ -316,8 +341,8 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
                 if (!defaultCollapseApplied && t.loaded) {
                     defaultCollapseApplied = true
                     val allGroups = t.categories.flatMap { it.muscleGroups }
-                    collapsedMuscleGroups = allGroups.map { it.id }.toSet()
-                    collapsedAreas = allGroups.flatMap { it.areas }.map { it.id }.toSet()
+                    collapsedMuscleGroups = allGroups.map { it.id }.toSet() - openToday("open_groups")
+                    collapsedAreas = allGroups.flatMap { it.areas }.map { it.id }.toSet() - openToday("open_areas")
                 }
             }
         }
@@ -328,6 +353,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
         val areaIds = group?.areas?.map { it.id }?.toSet() ?: return
         collapsedAreas = if (collapsedAreas.containsAll(areaIds)) collapsedAreas - areaIds
         else collapsedAreas + areaIds
+        saveOpenSections()
     }
 
     // ---- Move sections (swap sort_order of adjacent siblings) ------------
@@ -529,6 +555,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
         data class AddExercise(val areaId: Long) : RowDialog
         data class WeightIncrements(val exerciseId: Long, val current: WeightConfig) : RowDialog
         data class MoveExercise(val exerciseId: Long) : RowDialog
+        data class ConfirmDelete(val name: String, val sets: Int, val delete: () -> Unit) : RowDialog
     }
 
     /** A reversible action surfaced via snackbar. */
@@ -773,24 +800,56 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Delete exercise / area / category (undoable; restores the subtree) ----
 
-    fun deleteExercise(exerciseId: Long) {
+    /** Deletes right away what has nothing logged in it; otherwise asks first, saying how much goes. */
+    private fun confirmDelete(name: String?, loggedDates: suspend () -> List<LocalDate>, delete: () -> Unit) {
+        menuForSetRow = null
+        menuForArea = null
+        menuForMuscleGroup = null
+        menuForCategory = null
+        viewModelScope.launch {
+            val sets = loggedDates().size
+            if (sets == 0) delete() else dialog = RowDialog.ConfirmDelete(name ?: "this row", sets, delete)
+        }
+    }
+
+    fun askDeleteExercise(id: Long, name: String) =
+        confirmDelete(name, { dao.loggedDatesUnder(exerciseId = id) }) { deleteExercise(id) }
+
+    fun askDeleteArea(id: Long, name: String) =
+        confirmDelete(name, { dao.loggedDatesUnder(areaId = id) }) { deleteArea(id) }
+
+    fun askDeleteMuscleGroup(id: Long, name: String) =
+        confirmDelete(name, { dao.loggedDatesUnder(muscleGroupId = id) }) { deleteMuscleGroup(id) }
+
+    fun askDeleteCategory(id: Long, name: String) =
+        confirmDelete(name, { dao.loggedDatesUnder(categoryId = id) }) { deleteCategory(id) }
+
+    fun askDeleteRow(id: Long) = confirmDelete(null, { dao.loggedDatesUnder(setRowId = id) }) { deleteRow(id) }
+
+    /** Days that lost (or regained) sets need re-delivering to TrainHub. */
+    private suspend fun enqueueSync(entries: List<com.example.gym.data.LogEntryEntity>) =
+        entries.map { it.date }.distinct().forEach { enqueueSync(it) }
+
+    private fun deleteExercise(exerciseId: Long) {
         menuForSetRow = null
         viewModelScope.launch {
             val exercise = dao.getExercise(exerciseId) ?: return@launch
             val rows = dao.setRowsOf(exerciseId)
             val entries = rows.flatMap { dao.getEntriesFor(it.id) }
             dao.deleteExercise(exerciseId)
+            enqueueSync(entries)
             undoRequest = UndoRequest("Exercise deleted") {
                 db.withTransaction {
                     dao.insertExercise(exercise)
                     rows.forEach { dao.insertSetRow(it) }
                     entries.forEach { dao.insertLogEntry(it) }
                 }
+                enqueueSync(entries)
             }
         }
     }
 
-    fun deleteArea(areaId: Long) {
+    private fun deleteArea(areaId: Long) {
         menuForArea = null
         viewModelScope.launch {
             val area = dao.getArea(areaId) ?: return@launch
@@ -798,6 +857,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
             val rows = exercises.flatMap { dao.setRowsOf(it.id) }
             val entries = rows.flatMap { dao.getEntriesFor(it.id) }
             dao.deleteArea(areaId)
+            enqueueSync(entries)
             undoRequest = UndoRequest("Area deleted") {
                 db.withTransaction {
                     dao.insertArea(area)
@@ -805,11 +865,12 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
                     rows.forEach { dao.insertSetRow(it) }
                     entries.forEach { dao.insertLogEntry(it) }
                 }
+                enqueueSync(entries)
             }
         }
     }
 
-    fun deleteMuscleGroup(muscleGroupId: Long) {
+    private fun deleteMuscleGroup(muscleGroupId: Long) {
         menuForMuscleGroup = null
         viewModelScope.launch {
             val group = dao.getMuscleGroup(muscleGroupId) ?: return@launch
@@ -818,6 +879,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
             val rows = exercises.flatMap { dao.setRowsOf(it.id) }
             val entries = rows.flatMap { dao.getEntriesFor(it.id) }
             dao.deleteMuscleGroup(muscleGroupId)
+            enqueueSync(entries)
             undoRequest = UndoRequest("Muscle group deleted") {
                 db.withTransaction {
                     dao.insertMuscleGroup(group)
@@ -826,11 +888,12 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
                     rows.forEach { dao.insertSetRow(it) }
                     entries.forEach { dao.insertLogEntry(it) }
                 }
+                enqueueSync(entries)
             }
         }
     }
 
-    fun deleteCategory(categoryId: Long) {
+    private fun deleteCategory(categoryId: Long) {
         menuForCategory = null
         viewModelScope.launch {
             val category = dao.getCategory(categoryId) ?: return@launch
@@ -840,6 +903,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
             val rows = exercises.flatMap { dao.setRowsOf(it.id) }
             val entries = rows.flatMap { dao.getEntriesFor(it.id) }
             dao.deleteCategory(categoryId)
+            enqueueSync(entries)
             undoRequest = UndoRequest("Category deleted") {
                 db.withTransaction {
                     dao.insertCategory(category)
@@ -849,6 +913,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
                     rows.forEach { dao.insertSetRow(it) }
                     entries.forEach { dao.insertLogEntry(it) }
                 }
+                enqueueSync(entries)
             }
         }
     }
@@ -874,7 +939,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { dao.setExerciseArchived(exerciseId, false) }
     }
 
-    fun deleteRow(setRowId: Long) {
+    private fun deleteRow(setRowId: Long) {
         menuForSetRow = null
         viewModelScope.launch {
             try {
@@ -887,19 +952,14 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
                     dao.deleteEntriesFor(setRowId)
                     dao.deleteSetRow(setRowId)
                 }
-                val dates = entries.map { it.date }.distinct()
-                suspend fun resync() {
-                    // Days that lost (or regained) sets need re-delivering to TrainHub.
-                    dates.forEach { enqueueSync(it) }
-                }
-                resync()
+                enqueueSync(entries)
                 if (row != null) {
                     undoRequest = UndoRequest("Row deleted") {
                         db.withTransaction {
                             dao.insertSetRow(row)
                             entries.forEach { dao.insertLogEntry(it) }
                         }
-                        resync()
+                        enqueueSync(entries)
                     }
                 }
             } catch (e: Exception) {

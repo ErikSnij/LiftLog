@@ -1,5 +1,11 @@
 package com.example.gym.ui
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.runtime.key
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -329,7 +335,7 @@ fun TreeScreen(
                                 onRename = {
                                     vm.showDialog(TreeViewModel.RowDialog.RenameCategory(category.id, category.name))
                                 },
-                                onDelete = { vm.deleteCategory(category.id) },
+                                onDelete = { vm.askDeleteCategory(category.id, category.name) },
                                 onMoveUp = { vm.moveCategory(category.id, -1) },
                                 onMoveDown = { vm.moveCategory(category.id, 1) },
                             )
@@ -352,7 +358,7 @@ fun TreeScreen(
                                     onRename = {
                                         vm.showDialog(TreeViewModel.RowDialog.RenameMuscleGroup(group.id, group.name))
                                     },
-                                    onDelete = { vm.deleteMuscleGroup(group.id) },
+                                    onDelete = { vm.askDeleteMuscleGroup(group.id, group.name) },
                                     onMoveUp = { vm.moveMuscleGroup(group.id, -1) },
                                     onMoveDown = { vm.moveMuscleGroup(group.id, 1) },
                                     onCollapseAllAreas = { vm.collapseAllAreasInGroup(group.id) },
@@ -377,7 +383,7 @@ fun TreeScreen(
                                     onRename = {
                                         vm.showDialog(TreeViewModel.RowDialog.RenameArea(area.id, area.name))
                                     },
-                                    onDelete = { vm.deleteArea(area.id) },
+                                    onDelete = { vm.askDeleteArea(area.id, area.name) },
                                     onMoveUp = { vm.moveArea(area.id, -1) },
                                     onMoveDown = { vm.moveArea(area.id, 1) },
                                 )
@@ -441,8 +447,8 @@ fun TreeScreen(
                                             onAddSetRow = { vm.addSetRow(row.id) },
                                             onArchive = { vm.archive(exercise.id) },
                                             onResurrect = { vm.resurrect(exercise.id) },
-                                            onDelete = { vm.deleteRow(row.id) },
-                                            onDeleteExercise = { vm.deleteExercise(exercise.id) },
+                                            onDelete = { vm.askDeleteRow(row.id) },
+                                            onDeleteExercise = { vm.askDeleteExercise(exercise.id, exercise.name) },
                                             onWeightIncrements = {
                                                 vm.promptWeightIncrements(exercise.id, exercise.weightConfig)
                                             },
@@ -491,7 +497,7 @@ fun TreeScreen(
                                     onRename = {
                                         vm.showDialog(TreeViewModel.RowDialog.RenameArea(pinnedArea.id, pinnedArea.name))
                                     },
-                                    onDelete = { vm.deleteArea(pinnedArea.id) },
+                                    onDelete = { vm.askDeleteArea(pinnedArea.id, pinnedArea.name) },
                                     onMoveUp = { vm.moveArea(pinnedArea.id, -1) },
                                     onMoveDown = { vm.moveArea(pinnedArea.id, 1) },
                                 )
@@ -517,7 +523,7 @@ fun TreeScreen(
                                     onRename = {
                                         vm.showDialog(TreeViewModel.RowDialog.RenameMuscleGroup(pinnedGroup.id, pinnedGroup.name))
                                     },
-                                    onDelete = { vm.deleteMuscleGroup(pinnedGroup.id) },
+                                    onDelete = { vm.askDeleteMuscleGroup(pinnedGroup.id, pinnedGroup.name) },
                                     onMoveUp = { vm.moveMuscleGroup(pinnedGroup.id, -1) },
                                     onMoveDown = { vm.moveMuscleGroup(pinnedGroup.id, 1) },
                                     onCollapseAllAreas = { vm.collapseAllAreasInGroup(pinnedGroup.id) },
@@ -542,7 +548,7 @@ fun TreeScreen(
                                     onRename = {
                                         vm.showDialog(TreeViewModel.RowDialog.RenameCategory(pinnedCategory.id, pinnedCategory.name))
                                     },
-                                    onDelete = { vm.deleteCategory(pinnedCategory.id) },
+                                    onDelete = { vm.askDeleteCategory(pinnedCategory.id, pinnedCategory.name) },
                                     onMoveUp = { vm.moveCategory(pinnedCategory.id, -1) },
                                     onMoveDown = { vm.moveCategory(pinnedCategory.id, 1) },
                                 )
@@ -623,6 +629,17 @@ fun TreeScreen(
             onCreateMuscleGroup = vm::createMuscleGroupForMove,
             onCreateArea = vm::createAreaForMove,
             onDismiss = vm::dismissDialog,
+        )
+        is TreeViewModel.RowDialog.ConfirmDelete -> AlertDialog(
+            onDismissRequest = vm::dismissDialog,
+            title = { Text("Delete ${d.name}?") },
+            text = { Text(if (d.sets == 1) "1 logged set goes with it." else "${d.sets} logged sets go with it.") },
+            confirmButton = {
+                TextButton(onClick = { vm.dismissDialog(); d.delete() }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = vm::dismissDialog) { Text("Cancel") } },
         )
         null -> Unit
     }
@@ -956,6 +973,7 @@ private val HEADER_MIN_HEIGHT_GROUP = 38.dp
 private val HEADER_MIN_HEIGHT_AREA = 36.dp
 private val TREND_LINE_WIDTH = 34.dp
 private val HEADER_DATE_WIDTH = 54.dp
+private val NAME_WIDTH = 108.dp
 
 /**
  * Six-month progress for a header: a tiny line of the progress index plus its % change, coloured
@@ -1135,7 +1153,7 @@ private fun SetRowLine(
                 // Name fixed-width (first row only) so the values line up across the rows.
                 Box(
                     modifier = Modifier
-                        .width(146.dp)
+                        .width(NAME_WIDTH + 38.dp) // the trend icon and the gap before it
                         .combinedClickable(
                             onClick = { if (exerciseName != null) revealName = !revealName },
                             onLongClick = onLongPress,
@@ -1144,12 +1162,20 @@ private fun SetRowLine(
                 ) {
                     if (exerciseName != null) {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            // A name too long for one line takes two smaller ones: nearly the same
+                            // row height, and look-alike names stay apart.
+                            val oneLine = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            val nameStyle = LocalTextStyle.current.merge(oneLine)
+                            val measurer = rememberTextMeasurer()
+                            val nameWidth = with(LocalDensity.current) { NAME_WIDTH.roundToPx() }
+                            val fits = remember(exerciseName, nameStyle, nameWidth, measurer) {
+                                measurer.measure(exerciseName, nameStyle, maxLines = 1).size.width <= nameWidth
+                            }
                             Text(
                                 text = exerciseName,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
+                                style = if (fits) nameStyle else nameStyle.copy(fontSize = 11.5.sp, lineHeight = 13.sp),
                                 color = baseColor,
-                                maxLines = if (revealName) Int.MAX_VALUE else 1,
+                                maxLines = if (revealName) Int.MAX_VALUE else if (fits) 1 else 2,
                                 overflow = if (revealName) TextOverflow.Visible else TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
@@ -1399,10 +1425,19 @@ internal fun WheelOrTypeField(
     onSelected: (Float?) -> Unit,
 ) {
     var typing by remember { mutableStateOf(false) }
+    // A value between the wheel's steps gets a slot of its own: the wheel has to show what will be
+    // logged, not the nearest step.
+    val slots = remember(items) { withValue(items, current) }
     if (typing) {
         val focus = remember { FocusRequester() }
         val focusManager = LocalFocusManager.current
-        var text by remember { mutableStateOf(current?.let(::trimFloat) ?: "") }
+        // What was there before typing: all selected, so typing replaces it, and back again when
+        // the field is emptied (BW is a choice on the wheel, never the result of a cleared field).
+        val before = remember { current }
+        var field by remember {
+            val text = before?.let(::trimFloat) ?: ""
+            mutableStateOf(TextFieldValue(text, TextRange(0, text.length)))
+        }
         LaunchedEffect(Unit) { focus.requestFocus() }
         Box(
             modifier = Modifier.width(width).height(96.dp),
@@ -1419,12 +1454,28 @@ internal fun WheelOrTypeField(
                 contentAlignment = Alignment.Center,
             ) {
                 BasicTextField(
-                    value = text,
+                    value = field,
                     onValueChange = {
                         // Some numpads only offer a comma; treat it as a decimal point.
-                        val filtered = it.replace(',', '.').filter { c -> c.isDigit() || c == '.' }
-                        text = filtered
-                        onSelected(filtered.toFloatOrNull())
+                        val typed = it.copy(text = it.text.replace(',', '.'))
+                        if (typed.text == field.text) {
+                            field = typed // only the cursor or selection moved
+                        } else if (typed.text.matches(TYPED_NUMBER)) {
+                            field = typed
+                            onSelected(typed.text.toFloatOrNull() ?: before)
+                        }
+                    },
+                    decorationBox = { innerField ->
+                        if (field.text.isEmpty()) {
+                            Text(
+                                before?.let(::trimFloat) ?: blankLabel,
+                                fontSize = 16.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        innerField()
                     },
                     singleLine = true,
                     textStyle = TextStyle(
@@ -1444,16 +1495,21 @@ internal fun WheelOrTypeField(
             }
         }
     } else {
-        WheelPicker(
-            items = items,
-            initialIndex = indexOfValue(items, current),
-            modifier = Modifier.width(width),
-            label = { it?.let(::trimFloat) ?: blankLabel },
-            onSelected = { onSelected(items[it]) },
-            onCenterClick = { typing = true },
-        )
+        key(slots) {
+            WheelPicker(
+                items = slots,
+                initialIndex = indexOfValue(slots, current),
+                modifier = Modifier.width(width),
+                label = { it?.let(::trimFloat) ?: blankLabel },
+                onSelected = { onSelected(slots[it]) },
+                onCenterClick = { typing = true },
+            )
+        }
     }
 }
+
+/** At most three digits before the point: no set is 1000 kg, but two numbers run together can be. */
+private val TYPED_NUMBER = Regex("\\d{0,3}(\\.\\d*)?")
 
 /** Tiny line-chart glyph; taps open the per-row history graph. */
 /**

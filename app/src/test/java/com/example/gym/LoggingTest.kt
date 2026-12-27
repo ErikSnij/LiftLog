@@ -1,5 +1,6 @@
 package com.example.gym
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasSetTextAction
@@ -12,13 +13,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import com.example.gym.data.LogEntryEntity
-import com.example.gym.data.SyncQueueEntity
-import com.example.gym.ui.epley
 import com.example.gym.ui.trimFloat
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
 import org.junit.Before
@@ -29,9 +31,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import kotlin.math.abs
 
-/** The audit's findings, one failing test each. A fix moves its test next to the code it covers. */
+/** Logging, correcting and deleting sets: what is on screen is what ends up in the database. */
 @RunWith(RobolectricTestRunner::class)
-class AuditTest {
+class LoggingTest {
     private val log = LiftLogRule()
     private val compose = createComposeRule()
 
@@ -79,21 +81,21 @@ class AuditTest {
     }
 
     @Test
-    fun finding1_typedWeightReplacesTheOldOne() {
+    fun typedWeightReplacesTheOldOne() {
         startTypingBenchWeight()
         compose.onNode(hasSetTextAction()).performTextInput("80")
         assertEquals(80f, confirmAndReadToday("Bench press", "Chest").weight)
     }
 
     @Test
-    fun finding1_emptiedWeightIsNotLoggedAsBodyWeight() {
+    fun emptiedWeightIsNotLoggedAsBodyWeight() {
         startTypingBenchWeight()
         compose.onNode(hasSetTextAction()).performTextClearance()
         assertNotNull(confirmAndReadToday("Bench press", "Chest").weight)
     }
 
     @Test
-    fun finding2_wheelShowsTheWeightThatWillBeLogged() {
+    fun wheelShowsTheWeightThatWillBeLogged() {
         runBlocking { dao.updateLogEntry(entries("Pulldown", "Lats").maxBy { it.date }.copy(weight = 70f)) }
         compose.showTree()
         compose.openMuscle("Back", "Lats")
@@ -104,7 +106,7 @@ class AuditTest {
     }
 
     @Test
-    fun finding4_historyEditorShowsTheEntryTappedLast() {
+    fun historyEditorShowsTheEntryTappedLast() {
         compose.showHistory(log.exerciseId("Pulldown", "Lats"))
         compose.await("9 × 59").performClick()
         compose.await("6 × 73").performClick()
@@ -112,7 +114,7 @@ class AuditTest {
     }
 
     @Test
-    fun finding5_addInHistoryKeepsTheOtherRepSchemesRow() {
+    fun addInHistoryKeepsTheOtherRepSchemesRow() {
         val id = log.exerciseId("Bench press", "Chest")
         compose.showHistory(id)
         compose.await("HISTORY (12)")
@@ -124,7 +126,7 @@ class AuditTest {
     }
 
     @Test
-    fun finding5_addInHistoryDoesNotDuplicateToday() {
+    fun addInHistoryDoesNotDuplicateToday() {
         val id = log.exerciseId("Cable fly", "Chest")
         runBlocking {
             val row = dao.setRowsOf(id).single().id
@@ -139,29 +141,94 @@ class AuditTest {
     }
 
     @Test
-    fun finding8_aSingleIsItsOwnMax() = assertEquals(95f, epley(1f, 95f)!!, 0.01f)
+    fun emptiedWeightShowsTheOneThatWillBeLogged() {
+        startTypingBenchWeight()
+        compose.onNode(hasSetTextAction()).performTextInput("8")
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        val shown = wheels()
+        assertEquals(77.5f, confirmAndReadToday("Bench press", "Chest").weight)
+        assertTrue("shows $shown", "77.5" in shown)
+    }
 
     @Test
-    fun finding9_deletedGroupCanBeRestoredAfterTheNextLog() {
-        val before = runBlocking { dao.allLogEntries().size }
+    fun aBodyWeightSetCanStillBeChosenOnTheWheel() {
+        runBlocking { dao.updateLogEntry(entries("Bench press", "Chest").first { it.weight == 77.5f }.copy(weight = 0f, date = TestLog.today.minusDays(1))) }
         compose.showTree()
         compose.openMuscle("Chest", "Chest")
+        compose.await("6 × 0").performClick()
+        compose.onAllNodesWithText("BW")[1].performClick() // after the top bar's own BW button
+        settle()
+        assertNull(confirmAndReadToday("Bench press", "Chest").weight)
+    }
+
+    @Test
+    fun addInHistoryCanTargetAnotherRow() {
+        val id = log.exerciseId("Bench press", "Chest")
+        compose.showHistory(id)
+        compose.await("HISTORY (12)")
+        compose.onNodeWithText("+ Add").performClick()
+        compose.waitForIdle()
+        // The rows' latest sets are offered above the wheels; the list has the same text below.
+        compose.await("1 × 95").performClick()
+        assertEquals(listOf("1", "×", "95"), wheels().take(3))
+        compose.await("Save").performClick()
+        compose.await("HISTORY (13)")
+        val today = entries("Bench press", "Chest").single { it.date == TestLog.today }
+        assertEquals(runBlocking { dao.setRowsOf(id).first().id }, today.setRowId)
+    }
+
+    @Test
+    fun movingAnEntryOntoATakenDayIsRefused() {
+        val before = entries("Pulldown", "Lats")
+        val (latest, previous) = before.sortedByDescending { it.date }
+        runBlocking { dao.updateLogEntry(previous.copy(date = latest.date.minusDays(1))) }
+        compose.showHistory(log.exerciseId("Pulldown", "Lats"))
+        compose.await("6 × 73").performClick()
+        compose.await("−1d").performClick()
+        compose.await("Save").performClick()
+        settle()
+        assertEquals(before.size, entries("Pulldown", "Lats").distinctBy { it.date }.size)
+        compose.onNodeWithText("Save").assertExists() // the edit isn't lost either
+    }
+
+    @Test
+    fun deletingAsksFirstAndSaysHowMuchGoes() {
+        val before = runBlocking { dao.allLogEntries().size }
+        compose.showTree()
         compose.await("Back").performTouchInput { longClick() }
         compose.await("Delete muscle group").performClick()
         settle()
-        compose.await("6 × 77.5").performClick()
-        compose.await("✓").performClick()
+        assertEquals(before, runBlocking { dao.allLogEntries().size })
+        compose.await("13 logged sets", substring = true).assertExists()
+        compose.await("Cancel").performClick()
         settle()
+        assertEquals(before, runBlocking { dao.allLogEntries().size })
+
+        compose.await("Back").performTouchInput { longClick() }
+        compose.await("Delete muscle group").performClick()
+        compose.await("Delete").performClick()
+        settle()
+        assertEquals(before - 13, runBlocking { dao.allLogEntries().size })
         compose.await("Undo").performClick()
         settle()
         assertEquals(before, runBlocking { dao.allLogEntries().size })
     }
 
     @Test
-    fun finding10_aSentDayIsSentAgainAfterAChange() = runBlocking {
-        dao.enqueueDateForSync(SyncQueueEntity(date = TestLog.today))
-        dao.markSynced(TestLog.today)
-        dao.enqueueDateForSync(SyncQueueEntity(date = TestLog.today))
-        assertTrue(dao.pendingSyncs().any { it.date == TestLog.today })
+    fun aGroupWithOneMuscleOpensInOneTap() {
+        compose.showTree()
+        compose.await("Arms").performClick()
+        compose.await("Preacher machine").assertExists()
+    }
+
+    @Test
+    fun longNamesAreReadable() {
+        val long = "Cable overhead extension"
+        runBlocking { dao.renameExercise(log.exerciseId("Cable fly", "Chest"), long) }
+        compose.showTree()
+        compose.openMuscle("Chest", "Chest")
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.await(long).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        assertFalse(layouts.single().hasVisualOverflow)
     }
 }

@@ -128,6 +128,12 @@ fun wheelValues(max: Float, step: Float = 0.5f): List<Float?> {
     }
 }
 
+/** [values] with a slot for [value], in order, unless the wheel already has it (as displayed). */
+fun withValue(values: List<Float?>, value: Float?): List<Float?> {
+    if (value == null || values.any { it != null && trimFloat(it) == trimFloat(value) }) return values
+    return values.take(1) + (values.drop(1) + value).sortedBy { it }
+}
+
 /**
  * Index of [value] in [values], or — for a non-null value that isn't an exact grid step (e.g. a
  * custom weight from a machine on a different increment than this wheel) — the index of the
