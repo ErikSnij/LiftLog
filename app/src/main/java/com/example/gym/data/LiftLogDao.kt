@@ -5,7 +5,6 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
-import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -228,7 +227,8 @@ interface LiftLogDao {
     @Query("UPDATE exercise SET archived = :archived WHERE id = :exerciseId")
     suspend fun setExerciseArchived(exerciseId: Long, archived: Boolean)
 
-    @Query("SELECT * FROM log_entry WHERE setRowId = :setRowId AND date = :date LIMIT 1")
+    /** The newest one if there are more, as that is the one the tree shows. */
+    @Query("SELECT * FROM log_entry WHERE setRowId = :setRowId AND date = :date ORDER BY id DESC LIMIT 1")
     suspend fun getLogEntryForDate(setRowId: Long, date: java.time.LocalDate): LogEntryEntity?
 
     /** Sets (or clears, with null) the add-on weight on every entry of an exercise, across its rows. */
@@ -299,6 +299,26 @@ interface LiftLogDao {
 
     @Query("UPDATE category SET name = :name WHERE id = :categoryId")
     suspend fun renameCategory(categoryId: Long, name: String)
+
+    /** The days with sets logged under one row, exercise, muscle, group or category (one per set). */
+    @Query(
+        """
+        SELECT le.date FROM log_entry le
+        JOIN set_row sr ON sr.id = le.setRowId
+        JOIN exercise e ON e.id = sr.exerciseId
+        JOIN area a ON a.id = e.areaId
+        JOIN muscle_group mg ON mg.id = a.muscleGroupId
+        WHERE sr.id = :setRowId OR e.id = :exerciseId OR a.id = :areaId
+           OR mg.id = :muscleGroupId OR mg.categoryId = :categoryId
+        """
+    )
+    suspend fun loggedDatesUnder(
+        setRowId: Long? = null,
+        exerciseId: Long? = null,
+        areaId: Long? = null,
+        muscleGroupId: Long? = null,
+        categoryId: Long? = null,
+    ): List<java.time.LocalDate>
 
     @Query("DELETE FROM set_row WHERE id = :setRowId")
     suspend fun deleteSetRow(setRowId: Long)
@@ -385,24 +405,27 @@ interface LiftLogDao {
     // ---- TrainHub sync queue ----------------------------------------------
 
     /**
-     * Marks [date] as having unsynced changes. Upserts on the unique date index: if the date is
-     * already queued (even one already marked synced from a previous successful upload), this
-     * resets it back to pending with a clean attempt count, since the day's session content has
-     * changed and needs re-delivery.
+     * Marks the entry's date as having unsynced changes. Replaces on the unique date index: if the
+     * date is already queued (even one already sent), it becomes pending again with a clean attempt
+     * count, since the day's session has changed and needs re-delivery. (Not @Upsert: that updates
+     * by primary key, which a new entry doesn't have, so a sent day would stay marked as sent.)
+     *
+     * The replacement gets a new id, and the worker reports back by id: a day that changes while
+     * it is being sent stays pending.
      */
-    @Upsert
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun enqueueDateForSync(entry: SyncQueueEntity)
 
     @Query("SELECT * FROM sync_queue WHERE synced = 0 ORDER BY date")
     suspend fun pendingSyncs(): List<SyncQueueEntity>
 
-    @Query("UPDATE sync_queue SET synced = 1, lastError = NULL WHERE date = :date")
-    suspend fun markSynced(date: java.time.LocalDate)
+    @Query("UPDATE sync_queue SET synced = 1, lastError = NULL WHERE id = :id")
+    suspend fun markSynced(id: Long)
 
     @Query(
-        "UPDATE sync_queue SET attempts = attempts + 1, lastAttemptAt = :at, lastError = :error WHERE date = :date"
+        "UPDATE sync_queue SET attempts = attempts + 1, lastAttemptAt = :at, lastError = :error WHERE id = :id"
     )
-    suspend fun recordSyncFailure(date: java.time.LocalDate, at: Long, error: String?)
+    suspend fun recordSyncFailure(id: Long, at: Long, error: String?)
 
     /** Every logged set for [date], with exercise/note/flag context, for building a sync payload. */
     @Query(
@@ -421,18 +444,19 @@ interface LiftLogDao {
 
     // ---- TrainHub body-metrics sync queue (separate from strength-session sync_queue above) ---
 
-    @Upsert
+    /** Replaces on the unique date index, see [enqueueDateForSync]. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun enqueueDateForBodyMetricsSync(entry: BodyMetricsSyncQueueEntity)
 
     @Query("SELECT * FROM body_metrics_sync_queue WHERE synced = 0 ORDER BY date")
     suspend fun pendingBodyMetricsSyncs(): List<BodyMetricsSyncQueueEntity>
 
-    @Query("UPDATE body_metrics_sync_queue SET synced = 1, lastError = NULL WHERE date = :date")
-    suspend fun markBodyMetricsSynced(date: java.time.LocalDate)
+    @Query("UPDATE body_metrics_sync_queue SET synced = 1, lastError = NULL WHERE id = :id")
+    suspend fun markBodyMetricsSynced(id: Long)
 
     @Query(
         "UPDATE body_metrics_sync_queue SET attempts = attempts + 1, lastAttemptAt = :at, lastError = :error " +
-            "WHERE date = :date"
+            "WHERE id = :id"
     )
-    suspend fun recordBodyMetricsSyncFailure(date: java.time.LocalDate, at: Long, error: String?)
+    suspend fun recordBodyMetricsSyncFailure(id: Long, at: Long, error: String?)
 }

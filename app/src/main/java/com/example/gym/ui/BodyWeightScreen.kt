@@ -1,5 +1,6 @@
 package com.example.gym.ui
 
+import androidx.compose.runtime.key
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -101,36 +102,39 @@ fun BodyWeightScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             HorizontalDivider()
 
             draft?.let { d ->
-                BwEditor(
-                    draft = d,
-                    isNew = d.id == 0L,
-                    onWeightSelected = { draft = d.copy(weight = it ?: 0f) },
-                    onDateShift = { days -> draft = d.copy(date = d.date.plusDays(days)) },
-                    onYearShift = { years -> draft = d.copy(date = d.date.plusYears(years)) },
-                    onSave = {
-                        val toSave = d
-                        draft = null
-                        scope.launch {
-                            dao.upsertBodyWeight(toSave)
-                            dao.enqueueDateForBodyMetricsSync(BodyMetricsSyncQueueEntity(date = toSave.date))
-                            TrainHubSyncWorker.requestImmediateSync(context)
-                        }
-                    },
-                    onDelete = {
-                        val toDelete = d
-                        draft = null
-                        scope.launch {
-                            dao.deleteBodyWeight(toDelete.id)
-                            val res = snackbarHostState.showSnackbar(
-                                message = "Entry deleted",
-                                actionLabel = "Undo",
-                                duration = SnackbarDuration.Short,
-                            )
-                            if (res == SnackbarResult.ActionPerformed) dao.upsertBodyWeight(toDelete)
-                        }
-                    },
-                    onCancel = { draft = null },
-                )
+                // Per entry: the wheels keep their own position, so another entry needs new ones.
+                key(d.id) {
+                    BwEditor(
+                        draft = d,
+                        isNew = d.id == 0L,
+                        onWeightSelected = { draft = d.copy(weight = it ?: 0f) },
+                        onDateShift = { days -> draft = d.copy(date = d.date.plusDays(days)) },
+                        onYearShift = { years -> draft = d.copy(date = d.date.plusYears(years)) },
+                        onSave = {
+                            val toSave = d
+                            draft = null
+                            scope.launch {
+                                dao.upsertBodyWeight(toSave)
+                                dao.enqueueDateForBodyMetricsSync(BodyMetricsSyncQueueEntity(date = toSave.date))
+                                TrainHubSyncWorker.requestImmediateSync(context)
+                            }
+                        },
+                        onDelete = {
+                            val toDelete = d
+                            draft = null
+                            scope.launch {
+                                dao.deleteBodyWeight(toDelete.id)
+                                val res = snackbarHostState.showSnackbar(
+                                    message = "Entry deleted",
+                                    actionLabel = "Undo",
+                                    duration = SnackbarDuration.Short,
+                                )
+                                if (res == SnackbarResult.ActionPerformed) dao.upsertBodyWeight(toDelete)
+                            }
+                        },
+                        onCancel = { draft = null },
+                    )
+                }
                 HorizontalDivider()
             }
 

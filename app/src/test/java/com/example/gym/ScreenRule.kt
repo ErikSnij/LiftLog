@@ -6,7 +6,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
@@ -34,16 +33,10 @@ fun ComposeContentTestRule.await(text: String, substring: Boolean = false): Sema
     return onAllNodesWithText(text, substring)[0]
 }
 
-/** Expands a muscle group and one muscle in it (everything starts collapsed). */
+/** Expands a muscle group and one muscle in it (a muscle that is the whole group opens with it). */
 fun ComposeContentTestRule.openMuscle(group: String, muscle: String) {
     await(group).performClick()
-    if (group == muscle) {
-        // Same name twice: the group's header comes first, the muscle's second.
-        waitUntil(10_000) { onAllNodes(hasText(muscle)).fetchSemanticsNodes().size > 1 }
-        onAllNodesWithText(muscle)[1].performClick()
-    } else {
-        await(muscle).performClick()
-    }
+    if (muscle != group) await(muscle).performClick()
     waitForIdle()
 }
 
