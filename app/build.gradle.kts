@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.roborazzi)
 }
 
 // Read signing credentials: keystore.properties (local) → env vars (CI).
@@ -14,6 +15,10 @@ val signingProps = Properties().also { props ->
 }
 fun signingProp(key: String, env: String): String =
     signingProps.getProperty(key) ?: System.getenv(env) ?: ""
+
+// Debug builds and tests need no key. Without one a release build comes out as
+// app-release-unsigned.apk, which the publish job doesn't pick up, so it can't ship by accident.
+val hasReleaseKey = signingProp("storeFile", "KEYSTORE_PATH").isNotEmpty()
 
 android {
     namespace = "com.example.gym"
@@ -32,7 +37,7 @@ android {
     }
 
     signingConfigs {
-        create("release") {
+        if (hasReleaseKey) create("release") {
             storeFile = file(signingProp("storeFile", "KEYSTORE_PATH"))
             storePassword = signingProp("storePassword", "KEYSTORE_STORE_PASSWORD")
             keyAlias = signingProp("keyAlias", "KEY_ALIAS")
@@ -42,7 +47,7 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            if (hasReleaseKey) signingConfig = signingConfigs.getByName("release")
             optimization {
                 enable = false
             }
@@ -55,6 +60,24 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests {
+            // Robolectric runs the real app (resources, Room, Compose) on the JVM.
+            isIncludeAndroidResources = true
+            all {
+                it.maxHeapSize = "3g"
+                it.systemProperty("robolectric.graphicsMode", "NATIVE")
+                it.systemProperty("liftlog.schemas", "$projectDir/schemas")
+                // Rerun when pointed at another log (see TestLog).
+                it.inputs.property("log", providers.environmentVariable("LIFTLOG_EXPORT").orElse(""))
+            }
+        }
+    }
+}
+
+// Reference images live next to the tests; `verifyRoborazziDebug` compares against them.
+roborazzi {
+    outputDir.set(file("src/test/screenshots"))
 }
 
 ksp {
@@ -82,6 +105,12 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.datastore.preferences)
     testImplementation(libs.junit)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

@@ -13,6 +13,7 @@ import com.example.gym.data.LiftLogDao
 import com.example.gym.data.WeightConfig
 import com.example.gym.data.WeightMode
 import com.example.gym.data.weightConfig
+import com.example.gym.currentDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -214,7 +215,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
                 )
             },
             bodyWeights = bodyWeights.map { it.date to it.weight },
-            today = LocalDate.now(),
+            today = currentDate(),
             peakWeeks = if (smoothing) 4 else 1,
         ) ?: ProgressHistory.EMPTY
     }.flowOn(Dispatchers.Default)
@@ -430,7 +431,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
         val state = edit ?: return
         edit = null
         viewModelScope.launch {
-            val today = LocalDate.now()
+            val today = currentDate()
             val existing = dao.getLogEntryForDate(state.setRowId, today)
             if (existing != null) {
                 val updated = existing.copy(reps = state.reps, weight = state.weight, extraKg = state.extraKg)

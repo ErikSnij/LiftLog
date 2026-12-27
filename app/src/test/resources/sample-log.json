@@ -1,0 +1,461 @@
+{
+ "exportedAt": "2026-11-28",
+ "categories": [
+  {
+   "name": "Upper",
+   "muscleGroups": [
+    {
+     "name": "Chest",
+     "muscles": [
+      {
+       "name": "Chest",
+       "exercises": [
+        {
+         "name": "Bench press",
+         "weightConfig": {
+          "mode": "STEP",
+          "stepKg": 2.5
+         },
+         "setRows": [
+          {
+           "note": null,
+           "flag": "NONE",
+           "entries": [
+            {
+             "reps": 1,
+             "weight": 90.0,
+             "date": "2026-03-02"
+            },
+            {
+             "reps": 1,
+             "weight": 92.5,
+             "date": "2026-07-20"
+            },
+            {
+             "reps": 1,
+             "weight": 95.0,
+             "date": "2026-11-16"
+            }
+           ]
+          },
+          {
+           "note": null,
+           "flag": "NONE",
+           "entries": [
+            {
+             "reps": 6,
+             "weight": 70.0,
+             "date": "2026-01-12"
+            },
+            {
+             "reps": 7,
+             "weight": 70.0,
+             "date": "2026-04-06"
+            },
+            {
+             "reps": 6,
+             "weight": 72.5,
+             "date": "2026-06-01"
+            },
+            {
+             "reps": 5,
+             "weight": 72.5,
+             "date": "2026-08-10"
+            },
+            {
+             "reps": 7,
+             "weight": 72.5,
+             "date": "2026-09-07"
+            },
+            {
+             "reps": 6,
+             "weight": 75.0,
+             "date": "2026-10-05"
+            },
+            {
+             "reps": 7,
+             "weight": 75.0,
+             "date": "2026-10-26"
+            },
+            {
+             "reps": 8,
+             "weight": 75.0,
+             "date": "2026-11-09"
+            },
+            {
+             "reps": 6,
+             "weight": 77.5,
+             "date": "2026-11-23"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "name": "Cable fly",
+         "weightConfig": {
+          "mode": "STEP",
+          "stepKg": 5.0
+         },
+         "setRows": [
+          {
+           "note": null,
+           "flag": "NONE",
+           "entries": [
+            {
+             "reps": 10,
+             "weight": 20.0,
+             "date": "2026-05-04"
+            },
+            {
+             "reps": 12,
+             "weight": 20.0,
+             "date": "2026-08-03"
+            },
+            {
+             "reps": 9,
+             "weight": 25.0,
+             "date": "2026-11-09"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Back",
+     "muscles": [
+      {
+       "name": "Lats",
+       "exercises": [
+        {
+         "name": "Pulldown",
+         "weightConfig": {
+          "mode": "POUNDS",
+          "startLbs": 10.0,
+          "stepLbs": 15.0,
+          "roundMode": "WHOLE_KG"
+         },
+         "setRows": [
+          {
+           "note": "wide grip",
+           "flag": "NONE",
+           "entries": [
+            {
+             "reps": 8,
+             "weight": 59.0,
+             "date": "2026-06-08"
+            },
+            {
+             "reps": 8,
+             "weight": 59.0,
+             "date": "2026-07-06"
+            },
+            {
+             "reps": 9,
+             "weight": 59.0,
+             "date": "2026-08-10"
+            },
+            {
+             "reps": 7,
+             "weight": 66.0,
+             "date": "2026-09-14"
+            },
+            {
+             "reps": 8,
+             "weight": 66.0,
+             "date": "2026-10-12"
+            },
+            {
+             "reps": 8,
+             "weight": 66.0,
+             "date": "2026-10-26"
+            },
+            {
+             "reps": 9,
+             "weight": 66.0,
+             "date": "2026-11-09"
+            },
+            {
+             "reps": 6,
+             "weight": 73.0,
+             "date": "2026-11-24"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "name": "Weighted pull-ups",
+         "bodyweightBase": true,
+         "weightConfig": {
+          "mode": "STEP",
+          "stepKg": 5.0
+         },
+         "setRows": [
+          {
+           "note": null,
+           "flag": "NONE",
+           "entries": [
+            {
+             "reps": 6,
+             "weight": 10.0,
+             "date": "2026-06-08"
+            },
+            {
+             "reps": 7,
+             "weight": 10.0,
+             "date": "2026-08-17"
+            },
+            {
+             "reps": 5,
+             "weight": 15.0,
+             "date": "2026-10-19"
+            },
+            {
+             "reps": 6,
+             "weight": 15.0,
+             "date": "2026-11-24"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "name": "Row",
+       "exercises": [
+        {
+         "name": "Old machine row",
+         "setRows": [
+          {
+           "note": null,
+           "flag": "NONE",
+           "entries": [
+            {
+             "reps": 10,
+             "weight": 55.0,
+             "date": "2025-11-10"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Arms",
+     "muscles": [
+      {
+       "name": "Biceps",
+       "exercises": [
+        {
+         "name": "Preacher machine",
+         "addOnWeight": true,
+         "addOnFactor": 1.5,
+         "weightConfig": {
+          "mode": "POUNDS",
+          "startLbs": 10.0,
+          "stepLbs": 10.0,
+          "roundMode": "WHOLE_KG"
+         },
+         "setRows": [
+          {
+           "note": null,
+           "flag": "NONE",
+           "entries": [
+            {
+             "reps": 8,
+             "weight": 32.0,
+             "date": "2026-07-06",
+             "extraKg": 5.0
+            },
+            {
+             "reps": 8,
+             "weight": 36.0,
+             "date": "2026-08-31",
+             "extraKg": 5.0
+            },
+            {
+             "reps": 6,
+             "weight": 36.0,
+             "date": "2026-10-12",
+             "extraKg": 7.5
+            },
+            {
+             "reps": 7,
+             "weight": 36.0,
+             "date": "2026-11-23",
+             "extraKg": 7.5
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Shoulders",
+     "muscles": [
+      {
+       "name": "Front delts",
+       "exercises": [
+        {
+         "name": "Handstand press",
+         "setRows": [
+          {
+           "note": null,
+           "flag": "NONE",
+           "entries": [
+            {
+             "reps": 4,
+             "weight": null,
+             "date": "2026-09-21"
+            },
+            {
+             "reps": 5,
+             "weight": null,
+             "date": "2026-10-19"
+            },
+            {
+             "reps": 6,
+             "weight": null,
+             "date": "2026-11-16"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Lower",
+   "muscleGroups": [
+    {
+     "name": "Legs",
+     "muscles": [
+      {
+       "name": "Quads",
+       "exercises": [
+        {
+         "name": "Squats",
+         "weightConfig": {
+          "mode": "STEP",
+          "stepKg": 2.5
+         },
+         "setRows": [
+          {
+           "note": null,
+           "flag": "NONE",
+           "entries": [
+            {
+             "reps": 5,
+             "weight": 100.0,
+             "date": "2026-02-09"
+            },
+            {
+             "reps": 5,
+             "weight": 105.0,
+             "date": "2026-06-15"
+            },
+            {
+             "reps": 4,
+             "weight": 110.0,
+             "date": "2026-10-12"
+            },
+            {
+             "reps": 5,
+             "weight": 110.0,
+             "date": "2026-11-21"
+            }
+           ]
+          },
+          {
+           "note": null,
+           "flag": "NONE",
+           "entries": [
+            {
+             "reps": 10,
+             "weight": 80.0,
+             "date": "2026-03-09"
+            },
+            {
+             "reps": 10,
+             "weight": 82.5,
+             "date": "2026-08-24"
+            },
+            {
+             "reps": 9,
+             "weight": 85.0,
+             "date": "2026-11-14"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "name": "Hack squat",
+         "archived": true,
+         "setRows": [
+          {
+           "note": null,
+           "flag": "NONE",
+           "entries": [
+            {
+             "reps": 8,
+             "weight": 60.0,
+             "date": "2025-12-01"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "name": "Hamstrings",
+       "exercises": [
+        {
+         "name": "Leg curl",
+         "setRows": [
+          {
+           "note": null,
+           "flag": "NONE",
+           "entries": []
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "bodyWeights": [
+  {
+   "weight": 80.0,
+   "date": "2026-01-05"
+  },
+  {
+   "weight": 81.5,
+   "date": "2026-06-01"
+  },
+  {
+   "weight": 80.4,
+   "date": "2026-11-02"
+  }
+ ]
+}

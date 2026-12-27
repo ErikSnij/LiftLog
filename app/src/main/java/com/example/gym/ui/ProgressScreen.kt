@@ -76,6 +76,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.gym.LiftLogApp
 import com.example.gym.data.LogEntryEntity
+import com.example.gym.currentDate
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -360,7 +361,7 @@ private fun NodePage(
     onOpenHistory: (Long) -> Unit,
 ) {
     val info = index[node]
-    val today = remember { LocalDate.now() }
+    val today = remember { currentDate() }
     val trend = remember(history, node, range) { history.trend(node, range.weeks) }
 
     // Children: active ones ranked by change, then the ones not trained in this window.

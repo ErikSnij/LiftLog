@@ -1,5 +1,6 @@
 package com.example.gym.ui
 
+import com.example.gym.currentDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
@@ -38,7 +39,7 @@ internal fun formatValue(
 internal fun formatDate(date: LocalDate?): String {
     if (date == null) return "—"
     val mon = date.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH).lowercase()
-    return if (date.year == LocalDate.now().year)
+    return if (date.year == currentDate().year)
         "%s %02d".format(mon, date.dayOfMonth)
     else "%s %02d %d".format(mon, date.dayOfMonth, date.year)
 }
@@ -101,7 +102,7 @@ private fun monthLabel(date: LocalDate, showYear: Boolean): String {
 
 /** The year to show beside a date when it predates the current year (signals "old"), else null. */
 internal fun olderYear(date: LocalDate?): Int? =
-    if (date != null && date.year < LocalDate.now().year) date.year else null
+    if (date != null && date.year < currentDate().year) date.year else null
 
 /** Epley estimated 1RM = weight × (1 + reps / 30). Needs both values present. */
 internal fun epley(reps: Float?, weight: Float?): Float? =

@@ -65,6 +65,7 @@ import com.example.gym.data.SyncQueueEntity
 import com.example.gym.data.WeightConfig
 import com.example.gym.data.weightConfig
 import com.example.gym.sync.TrainHubSyncWorker
+import com.example.gym.currentDate
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import androidx.compose.animation.AnimatedVisibility
@@ -202,7 +203,7 @@ fun HistoryScreen(exerciseId: Long, onBack: () -> Unit, modifier: Modifier = Mod
             setRowId = srId,
             reps = history.firstOrNull()?.reps,
             weight = history.firstOrNull()?.weight,
-            date = LocalDate.now(),
+            date = currentDate(),
             extraKg = history.firstOrNull()?.extraKg,
         )
     }
@@ -822,7 +823,7 @@ private fun SessionChart(
     // empty space on the right instead of the chart ending as if it were current.
     val firstDate = points.first().date
     val lastDate = points.last().date
-    val today = remember { LocalDate.now() }
+    val today = remember { currentDate() }
     val endDate = if (today.isAfter(lastDate)) today else lastDate
     val ticks = remember(points) { dateTicks(firstDate, endDate) }
 
