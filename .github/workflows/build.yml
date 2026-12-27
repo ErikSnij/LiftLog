@@ -3,20 +3,56 @@ name: Build APK
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-java@v4
         with:
-          java-version: '17'
+          java-version: '21'
+          distribution: 'temurin'
+          cache: gradle
+
+      # Unit tests, database migrations, and the screens compared with their reference images.
+      - name: Test
+        run: ./gradlew verifyRoborazziDebug --no-daemon
+
+      # The same build the release makes, minus the signing key.
+      - name: Build release APK (unsigned)
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Keep reports and screenshot differences
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            app/build/reports/
+            app/build/outputs/roborazzi/
+
+  release:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # Publishing deletes and recreates the release, so two merges in a row must not overlap.
+    concurrency:
+      group: release
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
           distribution: 'temurin'
           cache: gradle
 

@@ -16,3 +16,6 @@ keystore.properties
 .cxx
 .kotlin
 local.properties
+
+# Personal data exports (see LIFTLOG_EXPORT in CLAUDE.md)
+*liftlog-export-*.json

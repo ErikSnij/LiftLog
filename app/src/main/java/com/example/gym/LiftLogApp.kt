@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-class LiftLogApp : Application() {
+open class LiftLogApp : Application() {
 
     val database: LiftLogDatabase by lazy { LiftLogDatabase.get(this) }
 

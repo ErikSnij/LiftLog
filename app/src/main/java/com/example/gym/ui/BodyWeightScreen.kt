@@ -46,6 +46,7 @@ import com.example.gym.LiftLogApp
 import com.example.gym.data.BodyMetricsSyncQueueEntity
 import com.example.gym.data.BodyWeightEntity
 import com.example.gym.sync.TrainHubSyncWorker
+import com.example.gym.currentDate
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -65,7 +66,7 @@ fun BodyWeightScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     // Default draft: today's date, last recorded weight (or blank)
     fun newDraft() = BodyWeightEntity(
         weight = history.firstOrNull()?.weight ?: 0f,
-        date = LocalDate.now(),
+        date = currentDate(),
     )
 
     Box(modifier = modifier.fillMaxSize().imePadding()) {

@@ -4,6 +4,7 @@ import com.example.gym.data.LiftLogDatabase
 import com.example.gym.data.WeightMode
 import com.example.gym.data.WeightRoundMode
 import com.example.gym.data.weightConfig
+import com.example.gym.currentDate
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -78,7 +79,7 @@ object Exporter {
         val bodyWeights = dao.allBodyWeights()
 
         val root = ExportRoot(
-            exportedAt = LocalDate.now().toString(),
+            exportedAt = currentDate().toString(),
             bodyWeights = bodyWeights.map { ExportBodyWeight(it.weight, it.date.toString()) },
             categories = categories.map { c ->
                 ExportCategory(

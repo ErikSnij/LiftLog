@@ -111,6 +111,7 @@ import com.example.gym.data.WeightConfig
 import com.example.gym.data.WeightMode
 import com.example.gym.data.WeightRoundMode
 import com.example.gym.data.seed.Exporter
+import com.example.gym.currentDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -291,7 +292,7 @@ fun TreeScreen(
                     showArchived = showArchived,
                     onToggleArchived = vm::updateShowArchived,
                     onExport = { scope.launch { shareExport(context, app) } },
-                    onSaveToFiles = { saveJson.launch("liftlog-export-${LocalDate.now()}.json") },
+                    onSaveToFiles = { saveJson.launch("liftlog-export-${currentDate()}.json") },
                     onGuessAll = vm::guessAllWeightIncrements,
                     onImport = { pickJson.launch(arrayOf("application/json", "text/plain")) },
                     onAddCategory = vm::promptAddCategory,
@@ -1072,7 +1073,7 @@ private fun SetRowLine(
     val shownWeight = edit?.weight ?: row.weight
     val shownExtra = if (edit != null) edit.extraKg else row.extraKg
 
-    val today = LocalDate.now()
+    val today = currentDate()
     val daysSince = if (row.date != null) (today.toEpochDay() - row.date.toEpochDay()).coerceAtLeast(0L) else Long.MAX_VALUE
     // Fixed warm amber tint (not theme-derived, so it stays visible in dark mode) — deliberately
     // not blue, since the category/muscle-group/muscle headers are all blue-grey and a blue
@@ -2023,7 +2024,7 @@ private fun NumberField(label: String, value: String, modifier: Modifier = Modif
 /** Build the export JSON, write to cache, and fire a share chooser. */
 private suspend fun shareExport(context: android.content.Context, app: com.example.gym.LiftLogApp) {
     val jsonText = Exporter.export(app.database)
-    val file = File(context.cacheDir, "liftlog-export-${LocalDate.now()}.json")
+    val file = File(context.cacheDir, "liftlog-export-${currentDate()}.json")
     file.writeText(jsonText)
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val intent = Intent(Intent.ACTION_SEND).apply {
