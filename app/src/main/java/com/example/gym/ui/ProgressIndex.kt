@@ -131,7 +131,7 @@ class ProgressHistory internal constructor(
 /**
  * Overall-progress index for every level of the tree, built like a stock index:
  *
- * 1. Each exercise's strength in a week is its best Epley e1RM that week (pin/bar or body
+ * 1. Each exercise's strength in a week is its best e1RM (see [epley]) that week (pin/bar or body
  *    weight, plus any add-on times the exercise's add-on weighting), across all its set rows.
  * 2. Week to week, an exercise contributes its own change (as a log-ratio), so exercises at
  *    very different loads (a 9kg raise, a 120kg squat) count equally.

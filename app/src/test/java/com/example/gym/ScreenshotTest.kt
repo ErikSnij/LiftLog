@@ -49,6 +49,7 @@ class ScreenshotTest {
         compose.showTree()
         compose.openMuscle("Chest", "Chest")
         compose.await("6 × 77.5").performClick()
+        compose.await("best 6 × 77.5 · nov 23") // loaded just after the wheels open
         capture("tree_logging")
     }
 
@@ -57,6 +58,7 @@ class ScreenshotTest {
         compose.showTree()
         compose.openMuscle("Chest", "Chest")
         compose.await("6 × 77.5").performClick()
+        compose.await("best 6 × 77.5 · nov 23")
         compose.await("77.5").performClick()
         capture("tree_typing")
     }
@@ -66,6 +68,13 @@ class ScreenshotTest {
         compose.showHistory(log.exerciseId("Bench press", "Chest"))
         compose.await("HISTORY (12)")
         capture("history")
+    }
+
+    @Test
+    fun historyOfABodyWeightExercise() {
+        compose.showHistory(log.exerciseId("Handstand press", "Front delts"))
+        compose.await("HISTORY (3)")
+        capture("history_bodyweight")
     }
 
     @Test

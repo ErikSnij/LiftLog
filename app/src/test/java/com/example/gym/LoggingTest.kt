@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import com.example.gym.data.BodyWeightEntity
 import com.example.gym.data.ExerciseEntity
 import com.example.gym.data.LogEntryEntity
 import com.example.gym.data.SetRowEntity
@@ -276,5 +277,26 @@ class LoggingTest {
         compose.await("2 older").performClick()
         compose.await("Old row").assertExists()
         compose.await("Older row").assertExists()
+    }
+
+    /** Handstand presses at a changing body weight: converted, 6 reps used to show as fewer. */
+    @Test
+    fun bodyWeightExercisesShowTheRepsDone() {
+        runBlocking { dao.upsertBodyWeight(BodyWeightEntity(date = TestLog.today.minusMonths(3), weight = 100f)) }
+        compose.showHistory(log.exerciseId("Handstand press", "Front delts"))
+        compose.await("6 reps", substring = true).assertExists()
+        compose.await("+2 reps").assertExists()
+        assertTrue(compose.onAllNodesWithText("@", substring = true).fetchSemanticsNodes().isEmpty())
+        compose.await("Est. 1RM").performClick()
+        compose.await("1RM ", substring = true).assertExists()
+    }
+
+    @Test
+    fun aSingleAtTheTopWeightIsOneRep() {
+        compose.showHistory(log.exerciseId("Bench press", "Chest"))
+        compose.await("1 @ max").assertExists()
+        compose.await("Est. 1RM").performClick()
+        compose.await("1RM 95").assertExists()
+        assertTrue(compose.onAllNodesWithText("1RM 98.2").fetchSemanticsNodes().isEmpty())
     }
 }
