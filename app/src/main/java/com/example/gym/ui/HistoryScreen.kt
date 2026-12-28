@@ -930,15 +930,16 @@ private fun SessionChart(
         val dateY = size.height - 4.dp.toPx()
         val tickLabels = if (ticks.isNotEmpty()) ticks.map { it.date to it.label }
         else listOf(firstDate to formatMonthDay(firstDate), endDate to formatMonthDay(endDate)).distinct()
-        var labelledTo = Float.NEGATIVE_INFINITY
-        for ((date, label) in tickLabels) {
+        var labelledFrom = Float.POSITIVE_INFINITY
+        for ((date, label) in tickLabels.asReversed()) {
             val x = pad + axis.x(date)
             if (ticks.isNotEmpty()) drawLine(gridColor.copy(alpha = 0.18f), Offset(x, top), Offset(x, bottom), 1.dp.toPx())
             val half = tickPaint.measureText(label) / 2
             val labelX = x.coerceIn(half, right - half)
-            // Long gaps give up room to close-together sessions, so their ticks can get tight.
-            if (labelX - half < labelledTo + 3.dp.toPx()) continue
-            labelledTo = labelX + half
+            // Long gaps give up room to close-together sessions, so their ticks can get tight. Newest
+            // first: that label is the one that has to stay.
+            if (labelX + half > labelledFrom - 3.dp.toPx()) continue
+            labelledFrom = labelX - half
             drawIntoCanvas { it.nativeCanvas.drawText(label, labelX, dateY, tickPaint) }
         }
 

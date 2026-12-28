@@ -266,7 +266,7 @@ class LoggingTest {
             listOf("Old row", "Older row").forEachIndexed { i, name ->
                 val row = dao.insertSetRow(SetRowEntity(exerciseId = dao.insertExercise(ExerciseEntity(areaId = lats, name = name))))
                 dao.insertLogEntry(
-                    LogEntryEntity(setRowId = row, reps = 8f, weight = 40f, date = TestLog.today.minusMonths(5L + i)),
+                    LogEntryEntity(setRowId = row, reps = 8f, weight = 40f, date = TestLog.today.minusMonths(13L + i)),
                 )
             }
         }

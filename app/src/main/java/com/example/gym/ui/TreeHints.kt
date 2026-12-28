@@ -97,11 +97,11 @@ internal fun SetToBeat.label(): String {
 
 // ---- Old exercises ----------------------------------------------------------
 
-private const val OLD_AFTER_MONTHS = 4L
+private const val OLD_AFTER_MONTHS = 12L
 
 /**
  * Splits a muscle's exercises (latest first) into the ones to show and the ones to fold into one
- * line: not done for four months. Never folds a new exercise, a single one (that saves nothing),
+ * line: not done for a year. Never folds a new exercise, a single one (that saves nothing),
  * or everything there is.
  */
 internal fun foldOld(exercises: List<ExerciseUi>, today: LocalDate): Pair<List<ExerciseUi>, List<ExerciseUi>> {
