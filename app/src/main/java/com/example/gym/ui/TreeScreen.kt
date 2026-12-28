@@ -1,5 +1,14 @@
 package com.example.gym.ui
 
+import kotlin.math.roundToInt
+import kotlin.math.abs
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.LocalTextStyle
@@ -181,6 +190,24 @@ fun TreeScreen(
         vm.clearImportResult()
     }
 
+    // The day can change while the app is in the background.
+    var today by remember { mutableStateOf(currentDate()) }
+    LifecycleResumeEffect(Unit) {
+        today = currentDate()
+        onPauseOrDispose { }
+    }
+    val due = remember(tree, today, vm.hiddenDue) { dueMuscles(tree, today, vm.hiddenDue) }
+
+    val hiddenDueNotice = vm.hiddenDueNotice
+    var lastHiddenDue by remember { mutableStateOf<TreeViewModel.HiddenDueNotice?>(null) }
+    SideEffect { if (hiddenDueNotice != null) lastHiddenDue = hiddenDueNotice } // to animate out
+    LaunchedEffect(hiddenDueNotice) {
+        if (hiddenDueNotice != null) {
+            delay(6_000)
+            vm.clearHiddenDueNotice()
+        }
+    }
+
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = vm.savedScrollIndex,
         initialFirstVisibleItemScrollOffset = vm.savedScrollOffset,
@@ -269,6 +296,15 @@ fun TreeScreen(
             Column {
                 SwipeDismissSnackbarHost(snackbarHostState)
                 AnimatedVisibility(
+                    visible = hiddenDueNotice != null,
+                    enter = slideInVertically { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut(),
+                ) {
+                    (hiddenDueNotice ?: lastHiddenDue)?.let {
+                        HiddenDueBanner(it, onUntilTrained = vm::hideDueUntilTrained, onUndo = vm::undoHideDue)
+                    }
+                }
+                AnimatedVisibility(
                     visible = suggestion != null,
                     enter = slideInVertically { it } + fadeIn(),
                     exit = slideOutVertically { it } + fadeOut(),
@@ -320,6 +356,24 @@ fun TreeScreen(
                     // wheel editor once it opens.
                     contentPadding = PaddingValues(bottom = 260.dp),
                 ) {
+                    if (due.isNotEmpty()) {
+                        item(key = "due") { DueLabel() }
+                        itemsIndexed(due, key = { _, it -> "D${it.areaId}" }) { index, item ->
+                            DueRow(
+                                due = item,
+                                first = index == 0,
+                                last = index == due.lastIndex,
+                                edit = edit?.takeIf { it.fromDue && it.setRowId == item.row.id },
+                                onTap = {
+                                    val row = item.row
+                                    vm.openWheels(row.id, row.reps, row.weight, row.extraKg, fromDue = true)
+                                },
+                                onSwiped = { vm.hideDueToday(item) },
+                                vm = vm,
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                    }
                     for (category in tree.categories) {
                         item(key = categoryKey(category.id)) {
                             CategoryHeader(
@@ -390,8 +444,8 @@ fun TreeScreen(
                                 )
                             }
                             if (!areaCollapsed) {
-                            for (exercise in area.exercises) {
-                                if (!showArchived && exercise.archived) continue
+                            val (current, old) = foldOld(area.exercises.filter { showArchived || !it.archived }, today)
+                            fun exerciseRows(exercise: ExerciseUi) {
                                 val rows = exercise.setRows
                                 // An exercise with no visible rows still shows its name.
                                 if (rows.isEmpty()) {
@@ -406,7 +460,7 @@ fun TreeScreen(
                                             exerciseName = if (index == 0) exercise.name else null,
                                             weightConfig = exercise.weightConfig,
                                             row = row,
-                                            edit = edit?.takeIf { it.setRowId == row.id },
+                                            edit = edit?.takeIf { it.setRowId == row.id && !it.fromDue },
                                             showAddOn = exercise.addOnWeight,
                                             onValueTap = { vm.openWheels(row.id, row.reps, row.weight, row.extraKg) },
                                             onDateTap = { vm.armDate(row.id, row.reps, row.weight, row.extraKg) },
@@ -461,6 +515,14 @@ fun TreeScreen(
                                         )
                                     }
                                 }
+                            }
+                            current.forEach(::exerciseRows)
+                            if (old.isNotEmpty()) {
+                                val open = area.id in vm.openOld
+                                item(key = oldKey(area.id)) {
+                                    OldExercisesLine(old.size, old.first().lastPerformed, open) { vm.toggleOld(area.id) }
+                                }
+                                if (open) old.forEach(::exerciseRows)
                             }
                             }  // if (!areaCollapsed)
                         }
@@ -686,6 +748,7 @@ private fun buildPinnedIdsMap(
             for (area in group.areas) {
                 map[areaKey(area.id)] = PinnedIds(category.id, group.id, area.id)
                 if (area.id in collapsedAreas) continue
+                map[oldKey(area.id)] = PinnedIds(category.id, group.id, area.id)
                 for (exercise in area.exercises) {
                     if (!showArchived && exercise.archived) continue
                     val ids = PinnedIds(category.id, group.id, area.id)
@@ -700,6 +763,7 @@ private fun buildPinnedIdsMap(
 }
 
 private fun cardEndKey(categoryId: Long) = "Z$categoryId"
+private fun oldKey(areaId: Long) = "O$areaId"
 
 // ---- Headers: a category is a label with a card under it, holding its muscle groups ---------
 
@@ -727,6 +791,184 @@ private fun CardEnd() {
             .clip(RoundedCornerShape(bottomStart = CARD_RADIUS, bottomEnd = CARD_RADIUS))
             .background(MaterialTheme.colorScheme.surfaceContainerLow),
     )
+}
+
+/** Stands for a muscle's exercises that weren't done for months; tapping it shows them below. */
+@Composable
+private fun OldExercisesLine(count: Int, latest: LocalDate?, open: Boolean, onToggle: () -> Unit) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onCard()
+            .clickable(onClick = onToggle)
+            .heightIn(min = 33.dp)
+            .padding(start = ROW_START, end = HEADER_END_PADDING),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Chevron(open, color.copy(alpha = 0.7f))
+        Spacer(Modifier.width(8.dp))
+        Text("$count older", fontSize = 12.sp, color = color, modifier = Modifier.weight(1f))
+        HeaderDate(latest, color)
+    }
+}
+
+// ---- Due --------------------------------------------------------------------
+
+private val DUE_COLOR = Color(0xFFFFB74D)
+
+@Composable
+private fun DueLabel() {
+    Text(
+        text = "DUE",
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 1.3.sp,
+        color = DUE_COLOR,
+        modifier = Modifier.padding(start = ROW_START + CARD_MARGIN, top = 1.dp, bottom = 4.dp),
+    )
+}
+
+/** A due muscle and its last set: tap to log it again, swipe it off the screen for "not today". */
+@Composable
+private fun DueRow(
+    due: DueMuscle,
+    first: Boolean,
+    last: Boolean,
+    edit: TreeViewModel.EditState?,
+    onTap: () -> Unit,
+    onSwiped: () -> Unit,
+    vm: TreeViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val offset = remember { Animatable(0f) }
+    var width by remember { mutableIntStateOf(1) }
+    val scope = rememberCoroutineScope()
+    val drag = rememberDraggableState { delta -> scope.launch { offset.snapTo(offset.value + delta) } }
+    val shape = RoundedCornerShape(
+        topStart = if (first) CARD_RADIUS else 0.dp,
+        topEnd = if (first) CARD_RADIUS else 0.dp,
+        bottomStart = if (last) CARD_RADIUS else 0.dp,
+        bottomEnd = if (last) CARD_RADIUS else 0.dp,
+    )
+    Box(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = CARD_MARGIN)
+            .clip(shape)
+            .background(colors.surfaceContainerHighest)
+            .onSizeChanged { width = it.width }
+            .draggable(
+                state = drag,
+                orientation = Orientation.Horizontal,
+                enabled = edit == null, // the wheels are being used
+                onDragStopped = { velocity ->
+                    val x = offset.value
+                    val flung = abs(velocity) > 1_800f && velocity * x > 0 && abs(x) > width * 0.1f
+                    if (abs(x) > width * 0.35f || flung) {
+                        offset.animateTo(if (x > 0) width.toFloat() else -width.toFloat(), tween(140))
+                        onSwiped()
+                    } else {
+                        offset.animateTo(0f)
+                    }
+                },
+            ),
+    ) {
+        // Uncovered by the swipe, at the side it leaves free.
+        Text(
+            "Not today",
+            fontSize = 12.sp,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier
+                .align(if (offset.value >= 0f) Alignment.CenterStart else Alignment.CenterEnd)
+                .padding(horizontal = ROW_START)
+                .alpha((abs(offset.value) / width * 4f).coerceIn(0f, 1f)),
+        )
+        Column(
+            Modifier
+                .offset { IntOffset(offset.value.roundToInt(), 0) }
+                .fillMaxWidth()
+                .background(colors.surfaceContainerLow)
+                .clickable(enabled = edit == null, onClick = onTap),
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 37.dp)
+                    .padding(start = ROW_START, end = HEADER_END_PADDING),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.width(NAME_WIDTH + 38.dp)) {
+                    DueLine(due.exercise.name, 13, colors.onSurface, FontWeight.Medium)
+                    DueLine(due.name, 11, colors.primary)
+                }
+                Spacer(Modifier.width(16.dp))
+                if (edit == null) {
+                    val value = formatValue(due.row.reps, due.row.weight) +
+                        (due.row.extraKg?.takeIf { due.exercise.addOnWeight }?.let { " +${trimFloat(it)}" } ?: "")
+                    Text(value, fontSize = 13.sp, color = colors.onSurface, maxLines = 1)
+                }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                    DueLine("${due.daysSince} d", 12, DUE_COLOR, FontWeight.Medium)
+                    DueLine("usually ${due.usualGap}", 10, colors.onSurfaceVariant)
+                }
+            }
+            if (edit != null) {
+                WheelEditBar(
+                    modifier = Modifier.fillMaxWidth().padding(start = ROW_START, end = HEADER_END_PADDING, bottom = 6.dp),
+                    reps = edit.reps,
+                    weight = edit.weight,
+                    extraKg = edit.extraKg,
+                    past = edit.past,
+                    showAddOn = due.exercise.addOnWeight,
+                    weightConfig = due.exercise.weightConfig,
+                    onRepsSelected = vm::setPendingReps,
+                    onWeightSelected = vm::setPendingWeight,
+                    onExtraSelected = vm::setPendingExtra,
+                    onConfirm = vm::confirm,
+                    onCancel = vm::cancelEdit,
+                )
+            }
+            if (!last) {
+                HorizontalDivider(Modifier.padding(start = ROW_START), color = colors.outlineVariant.copy(alpha = 0.35f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DueLine(text: String, size: Int, color: Color, weight: FontWeight = FontWeight.Normal) = Text(
+    text,
+    fontSize = size.sp,
+    lineHeight = (size + 3).sp,
+    fontWeight = weight,
+    color = color,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+)
+
+/** After a swipe: it's gone for today, or, one tap further, until the muscle is trained again. */
+@Composable
+private fun HiddenDueBanner(notice: TreeViewModel.HiddenDueNotice, onUntilTrained: () -> Unit, onUndo: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 8.dp,
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                DueLine(if (notice.untilTrained) "Not until you train it" else "Not today", 13, MaterialTheme.colorScheme.onSurface)
+                DueLine(notice.name, 11, MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!notice.untilTrained) TextButton(onClick = onUntilTrained) { Text("Until I train it") }
+            TextButton(onClick = onUndo) { Text("Undo", fontWeight = FontWeight.Bold) }
+        }
+    }
 }
 
 /** Points right when closed, down when open. */
@@ -1186,6 +1428,7 @@ private fun SetRowLine(
                     reps = edit.reps,
                     weight = edit.weight,
                     extraKg = edit.extraKg,
+                    past = edit.past,
                     showAddOn = showAddOn,
                     weightConfig = weightConfig,
                     onRepsSelected = onRepsSelected,
@@ -1360,6 +1603,7 @@ private fun WheelEditBar(
     reps: Float?,
     weight: Float?,
     extraKg: Float?,
+    past: PastSets?,
     showAddOn: Boolean,
     weightConfig: WeightConfig,
     onRepsSelected: (Float?) -> Unit,
@@ -1368,49 +1612,65 @@ private fun WheelEditBar(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    Row(
+    Column(
         modifier = modifier
             .background(
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
                 RoundedCornerShape(12.dp),
             )
             .padding(horizontal = 4.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "✕",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onCancel)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            ValueWheels(
+                reps = reps,
+                weight = weight,
+                extraKg = extraKg,
+                showAddOn = showAddOn,
+                weightConfig = weightConfig,
+                onRepsSelected = onRepsSelected,
+                onWeightSelected = onWeightSelected,
+                onExtraSelected = onExtraSelected,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "✓",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onConfirm)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+        }
+        // Always there, so the wheels don't move when it arrives.
+        val toBeat = past?.toBeat(reps, weight, extraKg)
         Text(
-            text = "✕",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onCancel)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-        )
-        Spacer(Modifier.weight(1f))
-        ValueWheels(
-            reps = reps,
-            weight = weight,
-            extraKg = extraKg,
-            showAddOn = showAddOn,
-            weightConfig = weightConfig,
-            onRepsSelected = onRepsSelected,
-            onWeightSelected = onWeightSelected,
-            onExtraSelected = onExtraSelected,
-        )
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = "✓",
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onConfirm)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+            text = toBeat?.label().orEmpty(),
+            fontSize = 11.5.sp,
+            lineHeight = 14.sp,
+            fontWeight = if (toBeat?.beaten == true) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (toBeat?.beaten == true) trendColor(100f, Color.Unspecified) else MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
         )
     }
 }
+
 
 @Composable
 private fun ValueWheels(

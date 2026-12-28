@@ -107,6 +107,16 @@ interface LiftLogDao {
 
     // ---- Counts ----------------------------------------------------------
 
+    /** Every day each muscle was trained, archived exercises included. */
+    @Query(
+        """
+        SELECT DISTINCT e.areaId AS areaId, le.date AS date FROM log_entry le
+        JOIN set_row sr ON sr.id = le.setRowId
+        JOIN exercise e ON e.id = sr.exerciseId
+        """
+    )
+    fun observeTrainingDays(): Flow<List<TrainingDay>>
+
     @Query("SELECT COUNT(*) FROM category")
     suspend fun categoryCount(): Int
 
@@ -364,6 +374,15 @@ interface LiftLogDao {
 
     @Query("DELETE FROM category WHERE id = :id")
     suspend fun deleteCategory(id: Long)
+
+    /** Every set logged for the exercise that [setRowId] belongs to, over all of its rows. */
+    @Query(
+        """
+        SELECT le.* FROM log_entry le JOIN set_row sr ON sr.id = le.setRowId
+        WHERE sr.exerciseId = (SELECT exerciseId FROM set_row WHERE id = :setRowId)
+        """
+    )
+    suspend fun entriesOfSameExercise(setRowId: Long): List<LogEntryEntity>
 
     @Query("SELECT exerciseId FROM set_row WHERE id = :setRowId")
     suspend fun exerciseIdOf(setRowId: Long): Long?
