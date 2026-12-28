@@ -86,11 +86,11 @@ class TreeHintsTest {
     }
 
     @Test
-    fun foldsWhatWasNotDoneForFourMonths() {
+    fun foldsWhatWasNotDoneForAYear() {
         val recent = exercise(1, today.minusDays(3))
-        val edge = exercise(2, today.minusMonths(4))
-        val old = exercise(3, today.minusMonths(4).minusDays(1))
-        val older = exercise(4, today.minusYears(1))
+        val edge = exercise(2, today.minusYears(1))
+        val old = exercise(3, today.minusYears(1).minusDays(1))
+        val older = exercise(4, today.minusYears(2))
         val new = exercise(5, null)
         assertEquals(listOf(recent, edge, new) to listOf(old, older), foldOld(listOf(recent, edge, old, older, new), today))
         assertEquals("one line for one line", listOf(recent, old) to emptyList<ExerciseUi>(), foldOld(listOf(recent, old), today))

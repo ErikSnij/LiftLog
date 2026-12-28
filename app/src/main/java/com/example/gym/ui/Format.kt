@@ -3,7 +3,6 @@ package com.example.gym.ui
 import com.example.gym.currentDate
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.Month
 import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
@@ -57,9 +56,10 @@ internal data class DateTick(val date: LocalDate, val label: String)
 private val DATE_TICK_STEPS = listOf(7 to 0, 14 to 0, 0 to 1, 0 to 2, 0 to 3, 0 to 6, 0 to 12, 0 to 24)
 
 /**
- * Evenly spaced, calendar-aligned ticks for a date axis running [first]..[last]: Mondays for short
- * ranges, otherwise the 1st of every 1/2/3/6/12/24 months (aligned to the calendar, so a 3-month
- * step is always Jan/Apr/Jul/Oct). Uses the finest spacing that fits in [maxTicks] labels, so
+ * Evenly spaced ticks for a date axis running [first]..[last]: Mondays for short ranges, otherwise
+ * the 1st of every 1/2/3/6/12/24 months. Counted back from the end, so the newest month (or week)
+ * always has its label: without it, the latest sessions read as belonging to the label before them.
+ * Uses the finest spacing that fits in [maxTicks] labels, so
  * the gaps between sessions can be read off the axis. Empty when the range is too short for two
  * ticks (or too long for any spacing), in which case the caller labels the data points instead.
  */
@@ -69,11 +69,11 @@ internal fun dateTicks(first: LocalDate, last: LocalDate, maxTicks: Int = 6): Li
         val dates = tickDates(first, last, days, months)
         if (dates.size > maxTicks) continue // too crowded — try a coarser spacing
         if (dates.size < 2) return emptyList()
-        // Months drop the day number; the year shows on January and where the axis crosses a year.
+        // Months drop the day number; the year shows wherever it changes.
         val crossesYear = first.year != last.year
         return dates.mapIndexed { i, d ->
             val label = if (months == 0) formatMonthDay(d)
-            else monthLabel(d, showYear = d.month == Month.JANUARY || (i == 0 && crossesYear))
+            else monthLabel(d, showYear = if (i == 0) crossesYear else dates[i - 1].year != d.year)
             DateTick(d, label)
         }
     }
@@ -81,18 +81,10 @@ internal fun dateTicks(first: LocalDate, last: LocalDate, maxTicks: Int = 6): Li
 }
 
 private fun tickDates(first: LocalDate, last: LocalDate, days: Int, months: Int): List<LocalDate> {
-    val out = mutableListOf<LocalDate>()
-    if (days > 0) {
-        var d = first.with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY))
-        while (!d.isAfter(last)) { out += d; d = d.plusDays(days.toLong()) }
-    } else {
-        var d = first.withDayOfMonth(1)
-        if (d.isBefore(first)) d = d.plusMonths(1)
-        // Align to the calendar: month index 0 is January of year 0, so step 3 lands on Jan/Apr/...
-        while ((d.year * 12 + d.monthValue - 1) % months != 0) d = d.plusMonths(1)
-        while (!d.isAfter(last)) { out += d; d = d.plusMonths(months.toLong()) }
-    }
-    return out
+    val newest =
+        if (days > 0) last.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) else last.withDayOfMonth(1)
+    return generateSequence(newest) { if (days > 0) it.minusDays(days.toLong()) else it.minusMonths(months.toLong()) }
+        .takeWhile { !it.isBefore(first) }.toList().reversed()
 }
 
 private fun monthLabel(date: LocalDate, showYear: Boolean): String {

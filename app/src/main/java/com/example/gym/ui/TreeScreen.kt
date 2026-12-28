@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -92,7 +91,10 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
@@ -394,12 +396,12 @@ fun TreeScreen(
                                 onMoveDown = { vm.moveCategory(category.id, 1) },
                             )
                         }
-                        category.muscleGroups.forEachIndexed { groupIndex, group ->
+                        category.muscleGroups.forEach { group ->
                             val groupCollapsed = group.id in vm.collapsedMuscleGroups
                             item(key = muscleGroupKey(group.id)) {
                                 MuscleGroupHeader(
                                     modifier = Modifier.onGloballyPositioned { groupHeightPx = it.size.height },
-                                    topOfCard = groupIndex == 0,
+                                    endsCategory = groupCollapsed && group.id == category.muscleGroups.last().id,
                                     name = group.name,
                                     date = group.lastPerformed,
                                     trend = progress.muscleGroups[group.id],
@@ -454,7 +456,7 @@ fun TreeScreen(
                                     }
                                 }
                                 itemsIndexed(rows, key = { _, it -> "S${it.id}" }) { index, row ->
-                                    Box(Modifier.onCard()) {
+                                    Box(Modifier.padding(horizontal = CARD_MARGIN)) {
                                         SetRowLine(
                                             // Name shows on the first row only; the rest wrap.
                                             exerciseName = if (index == 0) exercise.name else null,
@@ -520,7 +522,7 @@ fun TreeScreen(
                             if (old.isNotEmpty()) {
                                 val open = area.id in vm.openOld
                                 item(key = oldKey(area.id)) {
-                                    OldExercisesLine(old.size, old.first().lastPerformed, open) { vm.toggleOld(area.id) }
+                                    OldExercisesLine(old.size, open) { vm.toggleOld(area.id) }
                                 }
                                 if (open) old.forEach(::exerciseRows)
                             }
@@ -528,7 +530,9 @@ fun TreeScreen(
                         }
                         }  // if (!groupCollapsed)
                         }
-                        item(key = cardEndKey(category.id)) { CardEnd() }
+                        item(key = cardEndKey(category.id)) {
+                            Spacer(Modifier.height(SECTION_GAP))
+                        }
                     }
                 }
 
@@ -572,11 +576,10 @@ fun TreeScreen(
                                 Modifier
                                     .offset { IntOffset(0, p.groupY) }
                                     .onSizeChanged { groupHeightPx = it.height }
-                                    // Behind the rounded corners, so rows passing under don't show.
+                                    // Beside the band, so rows passing under don't show.
                                     .background(MaterialTheme.colorScheme.background),
                             ) {
                                 MuscleGroupHeader(
-                                    topOfCard = true,
                                     name = pinnedGroup.name,
                                     date = pinnedGroup.lastPerformed,
                                     trend = progress.muscleGroups[pinnedGroup.id],
@@ -765,51 +768,61 @@ private fun buildPinnedIdsMap(
 private fun cardEndKey(categoryId: Long) = "Z$categoryId"
 private fun oldKey(areaId: Long) = "O$areaId"
 
-// ---- Headers: a category is a label with a card under it, holding its muscle groups ---------
+// ---- Headers: a band per level, exercises on the plain background between them -------------
 
 private val CARD_MARGIN = 8.dp
 private val CARD_RADIUS = 16.dp
+private val SECTION_GAP = 8.dp
 
-/** One full-width slice of a category's card. */
-@Composable
-private fun Modifier.onCard(
-    color: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    top: Boolean = false,
-): Modifier = this
-    .padding(horizontal = CARD_MARGIN)
-    .clip(if (top) RoundedCornerShape(topStart = CARD_RADIUS, topEnd = CARD_RADIUS) else RectangleShape)
-    .background(color)
+/**
+ * The colour of each level's band. Mixed from the accent colour, not taken from the theme's surface
+ * tones: with a neutral wallpaper those are nearly the same grey, and the levels run together.
+ */
+private object LevelColors {
+    val category: Color @Composable get() = tint(MaterialTheme.colorScheme.primary, 0.30f)
+    val group: Color @Composable get() = tint(MaterialTheme.colorScheme.primary, 0.16f)
+    val area: Color @Composable get() = tint(MaterialTheme.colorScheme.onSurface, 0.09f)
 
-/** The rounded bottom edge of a category's card. */
-@Composable
-private fun CardEnd() {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = CARD_MARGIN)
-            .height(10.dp)
-            .clip(RoundedCornerShape(bottomStart = CARD_RADIUS, bottomEnd = CARD_RADIUS))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow),
-    )
+    @Composable
+    private fun tint(color: Color, alpha: Float) =
+        color.copy(alpha = alpha).compositeOver(MaterialTheme.colorScheme.background)
 }
 
-/** Stands for a muscle's exercises that weren't done for months; tapping it shows them below. */
+/** One header's band, with a hairline under it so bands of the same level stay apart. */
 @Composable
-private fun OldExercisesLine(count: Int, latest: LocalDate?, open: Boolean, onToggle: () -> Unit) {
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
+private fun Modifier.band(color: Color, top: Boolean = false, bottom: Boolean = false): Modifier {
+    val topRadius = if (top) CARD_RADIUS else 0.dp
+    val bottomRadius = if (bottom) CARD_RADIUS else 0.dp
+    val line = MaterialTheme.colorScheme.background
+    return this
+        .padding(horizontal = CARD_MARGIN)
+        .clip(RoundedCornerShape(topRadius, topRadius, bottomRadius, bottomRadius))
+        .background(color)
+        .drawBehind {
+            val h = 1.dp.toPx()
+            drawRect(line, Offset(0f, size.height - h), Size(size.width, h))
+        }
+}
+
+/**
+ * Stands for a muscle's exercises that weren't done for a year; tapping it shows them below. It is
+ * in the exercises' column with its arrow behind it, so it doesn't look like a header.
+ */
+@Composable
+private fun OldExercisesLine(count: Int, open: Boolean, onToggle: () -> Unit) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .onCard()
+            .padding(horizontal = CARD_MARGIN)
             .clickable(onClick = onToggle)
             .heightIn(min = 33.dp)
             .padding(start = ROW_START, end = HEADER_END_PADDING),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Chevron(open, color.copy(alpha = 0.7f))
-        Spacer(Modifier.width(8.dp))
-        Text("$count older", fontSize = 12.sp, color = color, modifier = Modifier.weight(1f))
-        HeaderDate(latest, color)
+        Text("$count older", fontSize = 12.sp, color = color)
+        Spacer(Modifier.width(6.dp))
+        Chevron(open, color)
     }
 }
 
@@ -855,7 +868,7 @@ private fun DueRow(
     Box(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = CARD_MARGIN)
+            .padding(start = CARD_MARGIN, end = CARD_MARGIN, bottom = if (last) SECTION_GAP else 0.dp)
             .clip(shape)
             .background(colors.surfaceContainerHighest)
             .onSizeChanged { width = it.width }
@@ -1008,17 +1021,18 @@ private fun CategoryHeader(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .band(LevelColors.category, top = true)
                     .combinedClickable(onClick = {}, onLongClick = onLongPress)
                     .heightIn(min = HEADER_MIN_HEIGHT_CATEGORY)
-                    .padding(start = ROW_START + CARD_MARGIN, end = HEADER_END_PADDING + CARD_MARGIN),
+                    .padding(start = ROW_START, end = HEADER_END_PADDING),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = name.uppercase(),
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.3.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -1061,7 +1075,8 @@ private fun MuscleGroupHeader(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onCollapseAllAreas: () -> Unit,
-    topOfCard: Boolean,
+    /** Nothing of its category below it: rounds the bottom off. */
+    endsCategory: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1071,7 +1086,7 @@ private fun MuscleGroupHeader(
                 .fillMaxWidth()
                 // Opaque: this header can be pinned (sticky), so content scrolling
                 // underneath must not show through.
-                .onCard(if (collapsed) colors.surfaceContainerLow else colors.surfaceContainerHigh, top = topOfCard)
+                .band(LevelColors.group, bottom = endsCategory)
                 .combinedClickable(onClick = onToggle, onLongClick = onLongPress)
                 .heightIn(min = HEADER_MIN_HEIGHT_GROUP)
                 .padding(start = ROW_START, end = HEADER_END_PADDING),
@@ -1215,7 +1230,7 @@ private fun AreaHeader(
                 .fillMaxWidth()
                 // Opaque: pinned via the breadcrumb overlay, so content scrolling
                 // underneath must not show through.
-                .onCard(MaterialTheme.colorScheme.surfaceContainer)
+                .band(LevelColors.area)
                 .combinedClickable(onClick = onToggle, onLongClick = onLongPress)
                 .heightIn(min = HEADER_MIN_HEIGHT_AREA)
                 .padding(start = ROW_START + 10.dp, end = HEADER_END_PADDING),
@@ -1323,7 +1338,7 @@ private fun ExerciseHeader(name: String, date: LocalDate?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .onCard()
+            .padding(horizontal = CARD_MARGIN)
             .padding(start = ROW_START, end = HEADER_END_PADDING, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1408,7 +1423,11 @@ private fun SetRowLine(
                 if (row.archived)
                     Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
                 else if (recencyAlpha > 0f)
-                    Modifier.background(recencyColor.copy(alpha = recencyAlpha))
+                    Modifier.background(recencyColor.copy(alpha = recencyAlpha)).drawBehind {
+                        // A solid edge as well: after a few days the tint alone is hard to see.
+                        val fade = (7f - daysSince) / 7f
+                        drawRect(recencyColor.copy(alpha = 0.25f + 0.75f * fade), size = Size(3.dp.toPx(), size.height))
+                    }
                 else Modifier
             ),
     ) {
