@@ -79,6 +79,8 @@ data class TreeUi(
     val setRowCount: Int = 0,
     val logEntryCount: Int = 0,
     val loaded: Boolean = false,
+    /** The days each muscle (by id) was trained. */
+    val trainingDays: Map<Long, List<LocalDate>> = emptyMap(),
 )
 
 class TreeViewModel(app: Application) : AndroidViewModel(app) {
@@ -98,6 +100,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
         dao.observeMuscleGroupLastPerformed(),
         dao.observeCategoryLastPerformed(),
         dao.observeLogEntryCount(),
+        dao.observeTrainingDays(),
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val categories = values[0] as List<com.example.gym.data.CategoryEntity>
@@ -120,6 +123,8 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
         @Suppress("UNCHECKED_CAST")
         val catLast = values[9] as List<com.example.gym.data.LastPerformed>
         val logEntryCount = values[10] as Int
+        @Suppress("UNCHECKED_CAST")
+        val trainingDays = values[11] as List<com.example.gym.data.TrainingDay>
 
         val latestBySetRow = latest.associateBy { it.setRowId }
         val exLastById = exLast.associate { it.parentId to it.lastPerformed }
@@ -178,6 +183,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
             setRowCount = setRows.size,
             logEntryCount = logEntryCount,
             loaded = true,
+            trainingDays = trainingDays.groupBy({ it.areaId }, { it.date }),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TreeUi())
 
@@ -306,6 +312,15 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
         saveOpenSections()
     }
 
+    /** Muscles whose folded old exercises (see foldOld) are shown. */
+    var openOld by mutableStateOf<Set<Long>>(emptySet())
+        private set
+
+    fun toggleOld(areaId: Long) {
+        openOld = if (areaId in openOld) openOld - areaId else openOld + areaId
+        saveOpenSections()
+    }
+
     fun toggleCollapseAllMuscleGroups() {
         val allIds = tree.value.categories.flatMap { it.muscleGroups }.map { it.id }.toSet()
         collapsedMuscleGroups = if (collapsedMuscleGroups.containsAll(allIds)) emptySet()
@@ -323,6 +338,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
             .putLong("open_day", currentDate().toEpochDay())
             .putStringSet("open_groups", groups.map { it.id }.minus(collapsedMuscleGroups).mapTo(HashSet()) { "$it" })
             .putStringSet("open_areas", groups.flatMap { it.areas }.map { it.id }.minus(collapsedAreas).mapTo(HashSet()) { "$it" })
+            .putStringSet("open_old", openOld.mapTo(HashSet()) { "$it" })
             .apply()
     }
 
@@ -343,6 +359,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
                     val allGroups = t.categories.flatMap { it.muscleGroups }
                     collapsedMuscleGroups = allGroups.map { it.id }.toSet() - openToday("open_groups")
                     collapsedAreas = allGroups.flatMap { it.areas }.map { it.id }.toSet() - openToday("open_areas")
+                    openOld = openToday("open_old")
                 }
             }
         }
@@ -355,6 +372,53 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
         else collapsedAreas + areaIds
         saveOpenSections()
     }
+
+    // ---- Due hints swiped away (a view setting: kept out of the log and its export) ----
+
+    var hiddenDue by mutableStateOf(HiddenDue(readHidden("due_not_today"), readHidden("due_until_trained")))
+        private set
+
+    /** The hint that was just swiped away, for the popup that offers more than "not today". */
+    data class HiddenDueNotice(val areaId: Long, val name: String, val untilTrained: Boolean = false)
+
+    var hiddenDueNotice by mutableStateOf<HiddenDueNotice?>(null)
+        private set
+
+    fun hideDueToday(due: DueMuscle) {
+        cancelEdit()
+        saveHiddenDue(hiddenDue.copy(onDay = hiddenDue.onDay + (due.areaId to currentDate().toEpochDay())))
+        hiddenDueNotice = HiddenDueNotice(due.areaId, due.name)
+    }
+
+    fun hideDueUntilTrained() {
+        val notice = hiddenDueNotice ?: return
+        val last = tree.value.trainingDays[notice.areaId]?.maxOrNull() ?: return
+        saveHiddenDue(hiddenDue.copy(untilTrained = hiddenDue.untilTrained + (notice.areaId to last.toEpochDay())))
+        hiddenDueNotice = notice.copy(untilTrained = true)
+    }
+
+    fun undoHideDue() {
+        val id = hiddenDueNotice?.areaId ?: return
+        saveHiddenDue(HiddenDue(hiddenDue.onDay - id, hiddenDue.untilTrained - id))
+        hiddenDueNotice = null
+    }
+
+    fun clearHiddenDueNotice() {
+        hiddenDueNotice = null
+    }
+
+    private fun saveHiddenDue(hidden: HiddenDue) {
+        val today = currentDate().toEpochDay()
+        hiddenDue = hidden.copy(onDay = hidden.onDay.filterValues { it == today })
+        fun Map<Long, Long>.pack() = mapTo(HashSet()) { (id, day) -> "$id:$day" }
+        prefs.edit()
+            .putStringSet("due_not_today", hiddenDue.onDay.pack())
+            .putStringSet("due_until_trained", hiddenDue.untilTrained.pack())
+            .apply()
+    }
+
+    private fun readHidden(key: String): Map<Long, Long> =
+        prefs.getStringSet(key, null).orEmpty().associate { it.substringBefore(':').toLong() to it.substringAfter(':').toLong() }
 
     // ---- Move sections (swap sort_order of adjacent siblings) ------------
 
@@ -409,6 +473,10 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
         val extraKg: Float?,
         val armed: Boolean = false,
         val showWheels: Boolean = false,
+        /** Opened from the due list, so the wheels show there and not (also) in the tree. */
+        val fromDue: Boolean = false,
+        /** What to beat; null until it is loaded. */
+        val past: PastSets? = null,
     )
 
     var edit by mutableStateOf<EditState?>(null)
@@ -421,9 +489,26 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Tap reps × weight → reveal the inline wheels, keeping any pending/armed state. */
-    fun openWheels(setRowId: Long, currentReps: Float?, currentWeight: Float?, currentExtra: Float?) {
-        val current = edit?.takeIf { it.setRowId == setRowId }
-        edit = (current ?: EditState(setRowId, currentReps, currentWeight, currentExtra)).copy(showWheels = true)
+    fun openWheels(
+        setRowId: Long,
+        currentReps: Float?,
+        currentWeight: Float?,
+        currentExtra: Float?,
+        fromDue: Boolean = false,
+    ) {
+        val current = edit?.takeIf { it.setRowId == setRowId && it.fromDue == fromDue }
+        edit = (current ?: EditState(setRowId, currentReps, currentWeight, currentExtra, fromDue = fromDue))
+            .copy(showWheels = true)
+        viewModelScope.launch {
+            val exercise = dao.exerciseIdOf(setRowId)?.let { dao.getExercise(it) } ?: return@launch
+            val today = currentDate()
+            // Correcting today's set: that set itself is not the one to beat.
+            val sets = dao.entriesOfSameExercise(setRowId).filterNot { it.setRowId == setRowId && it.date == today }
+            edit = edit?.let {
+                if (it.setRowId == setRowId) it.copy(past = PastSets(sets, exercise.addOnFactor, exercise.bodyweightBase))
+                else it
+            }
+        }
     }
 
     fun setPendingReps(reps: Float?) {

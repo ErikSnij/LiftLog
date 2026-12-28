@@ -14,7 +14,9 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import com.example.gym.data.ExerciseEntity
 import com.example.gym.data.LogEntryEntity
+import com.example.gym.data.SetRowEntity
 import com.example.gym.ui.trimFloat
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -230,5 +232,49 @@ class LoggingTest {
         val layouts = mutableListOf<TextLayoutResult>()
         compose.await(long).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
         assertFalse(layouts.single().hasVisualOverflow)
+    }
+
+    @Test
+    fun theEditorSaysWhatToBeat() {
+        compose.showTree()
+        compose.openMuscle("Chest", "Chest")
+        compose.await("6 × 77.5").performClick()
+        compose.await("best 6 × 77.5 · nov 23")
+        compose.await("6").performClick() // type the reps
+        compose.onNode(hasSetTextAction()).performTextInput("7")
+        compose.await("new best · was 6 × 77.5")
+    }
+
+    /** Correcting today's set: that set itself is not the one to beat. */
+    @Test
+    fun todaysOwnSetIsNotTheOneToBeat() {
+        compose.showTree()
+        compose.openMuscle("Chest", "Chest")
+        compose.await("9 × 25").performClick()
+        compose.await("9").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("11")
+        compose.onNodeWithText("✓").performClick()
+        compose.await("11 × 25").performClick()
+        compose.await("new best · was 9 × 25")
+    }
+
+    @Test
+    fun oldExercisesFoldIntoOneLine() {
+        runBlocking {
+            val lats = dao.allAreas().single { it.name == "Lats" }.id
+            listOf("Old row", "Older row").forEachIndexed { i, name ->
+                val row = dao.insertSetRow(SetRowEntity(exerciseId = dao.insertExercise(ExerciseEntity(areaId = lats, name = name))))
+                dao.insertLogEntry(
+                    LogEntryEntity(setRowId = row, reps = 8f, weight = 40f, date = TestLog.today.minusMonths(5L + i)),
+                )
+            }
+        }
+        compose.showTree()
+        compose.openMuscle("Back", "Lats")
+        compose.await("2 older")
+        assertTrue(compose.onAllNodesWithText("Old row").fetchSemanticsNodes().isEmpty())
+        compose.await("2 older").performClick()
+        compose.await("Old row").assertExists()
+        compose.await("Older row").assertExists()
     }
 }

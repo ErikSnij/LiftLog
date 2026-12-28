@@ -25,6 +25,9 @@ data class ProgressRow(
     val categoryId: Long,
 )
 
+/** A day a muscle was trained. */
+data class TrainingDay(val areaId: Long, val date: LocalDate)
+
 /** Derived (never stored) last-performed date for a parent, keyed by that parent's id. */
 data class LastPerformed(
     val parentId: Long,
