@@ -1,5 +1,6 @@
 package com.example.gym.ui
 
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -307,7 +308,6 @@ fun TreeScreen(
                     onOpenSettings = onOpenSettings,
                     onOpenProgress = { openProgress(ProgressNode.OVERALL) },
                 )
-                HorizontalDivider()
 
                 // Clipped so a sticky bar being pushed up past the top edge disappears there
                 // instead of drawing over the top bar.
@@ -340,11 +340,12 @@ fun TreeScreen(
                                 onMoveDown = { vm.moveCategory(category.id, 1) },
                             )
                         }
-                        for (group in category.muscleGroups) {
+                        category.muscleGroups.forEachIndexed { groupIndex, group ->
                             val groupCollapsed = group.id in vm.collapsedMuscleGroups
                             item(key = muscleGroupKey(group.id)) {
                                 MuscleGroupHeader(
                                     modifier = Modifier.onGloballyPositioned { groupHeightPx = it.size.height },
+                                    topOfCard = groupIndex == 0,
                                     name = group.name,
                                     date = group.lastPerformed,
                                     trend = progress.muscleGroups[group.id],
@@ -399,7 +400,7 @@ fun TreeScreen(
                                     }
                                 }
                                 itemsIndexed(rows, key = { _, it -> "S${it.id}" }) { index, row ->
-                                    Box {
+                                    Box(Modifier.onCard()) {
                                         SetRowLine(
                                             // Name shows on the first row only; the rest wrap.
                                             exerciseName = if (index == 0) exercise.name else null,
@@ -465,6 +466,7 @@ fun TreeScreen(
                         }
                         }  // if (!groupCollapsed)
                         }
+                        item(key = cardEndKey(category.id)) { CardEnd() }
                     }
                 }
 
@@ -507,9 +509,12 @@ fun TreeScreen(
                             Box(
                                 Modifier
                                     .offset { IntOffset(0, p.groupY) }
-                                    .onSizeChanged { groupHeightPx = it.height },
+                                    .onSizeChanged { groupHeightPx = it.height }
+                                    // Behind the rounded corners, so rows passing under don't show.
+                                    .background(MaterialTheme.colorScheme.background),
                             ) {
                                 MuscleGroupHeader(
+                                    topOfCard = true,
                                     name = pinnedGroup.name,
                                     date = pinnedGroup.lastPerformed,
                                     trend = progress.muscleGroups[pinnedGroup.id],
@@ -689,11 +694,54 @@ private fun buildPinnedIdsMap(
                 }
             }
         }
+        map[cardEndKey(category.id)] = PinnedIds(category.id, null, null)
     }
     return map
 }
 
-// ---- Headers (no folding; hierarchy conveyed by colour + indent) ---------
+private fun cardEndKey(categoryId: Long) = "Z$categoryId"
+
+// ---- Headers: a category is a label with a card under it, holding its muscle groups ---------
+
+private val CARD_MARGIN = 8.dp
+private val CARD_RADIUS = 16.dp
+
+/** One full-width slice of a category's card. */
+@Composable
+private fun Modifier.onCard(
+    color: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    top: Boolean = false,
+): Modifier = this
+    .padding(horizontal = CARD_MARGIN)
+    .clip(if (top) RoundedCornerShape(topStart = CARD_RADIUS, topEnd = CARD_RADIUS) else RectangleShape)
+    .background(color)
+
+/** The rounded bottom edge of a category's card. */
+@Composable
+private fun CardEnd() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = CARD_MARGIN)
+            .height(10.dp)
+            .clip(RoundedCornerShape(bottomStart = CARD_RADIUS, bottomEnd = CARD_RADIUS))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+    )
+}
+
+/** Points right when closed, down when open. */
+@Composable
+private fun Chevron(open: Boolean, color: Color) {
+    Canvas(Modifier.size(9.dp).rotate(if (open) 90f else 0f)) {
+        val path = Path().apply {
+            moveTo(size.width * 0.32f, size.height * 0.08f)
+            lineTo(size.width * 0.76f, size.height * 0.5f)
+            lineTo(size.width * 0.32f, size.height * 0.92f)
+        }
+        drawPath(path, color, style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -713,27 +761,28 @@ private fun CategoryHeader(
     modifier: Modifier = Modifier,
 ) {
     // Sticky + opaque so the current category stays visible while scrolling.
-    Surface(modifier = modifier, color = MaterialTheme.colorScheme.primaryContainer) {
+    Surface(modifier = modifier, color = MaterialTheme.colorScheme.background) {
         Box {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .combinedClickable(onClick = {}, onLongClick = onLongPress)
                     .heightIn(min = HEADER_MIN_HEIGHT_CATEGORY)
-                    .padding(start = 12.dp, end = HEADER_END_PADDING, top = 6.dp, bottom = 6.dp),
+                    .padding(start = ROW_START + CARD_MARGIN, end = HEADER_END_PADDING + CARD_MARGIN),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = name.uppercase(),
-                    fontSize = 14.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    letterSpacing = 1.3.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                TrendBadge(trend, MaterialTheme.colorScheme.onPrimaryContainer, onOpenProgress)
-                HeaderDate(date, MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f))
+                TrendBadge(trend, MaterialTheme.colorScheme.onSurfaceVariant, onOpenProgress)
+                HeaderDate(date, MaterialTheme.colorScheme.onSurfaceVariant)
             }
             HeaderMenu(
                 expanded = menuExpanded,
@@ -770,37 +819,35 @@ private fun MuscleGroupHeader(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onCollapseAllAreas: () -> Unit,
+    topOfCard: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val colors = MaterialTheme.colorScheme
     Box(modifier = modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 // Opaque: this header can be pinned (sticky), so content scrolling
                 // underneath must not show through.
-                .background(MaterialTheme.colorScheme.secondaryContainer)
+                .onCard(if (collapsed) colors.surfaceContainerLow else colors.surfaceContainerHigh, top = topOfCard)
                 .combinedClickable(onClick = onToggle, onLongClick = onLongPress)
                 .heightIn(min = HEADER_MIN_HEIGHT_GROUP)
-                .padding(start = 16.dp, end = HEADER_END_PADDING, top = 5.dp, bottom = 5.dp),
+                .padding(start = ROW_START, end = HEADER_END_PADDING),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = if (collapsed) "▸" else "▾",
-                fontSize = 18.sp,
-                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.55f),
-                modifier = Modifier.padding(end = 6.dp),
-            )
+            Chevron(open = !collapsed, color = colors.onSurfaceVariant.copy(alpha = 0.7f))
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = name,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            TrendBadge(trend, MaterialTheme.colorScheme.onSecondaryContainer, onOpenProgress)
-            HeaderDate(date, MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f))
+            TrendBadge(trend, colors.onSurfaceVariant, onOpenProgress)
+            HeaderDate(date, colors.onSurfaceVariant)
         }
         HeaderMenu(
             expanded = menuExpanded,
@@ -926,22 +973,18 @@ private fun AreaHeader(
                 .fillMaxWidth()
                 // Opaque: pinned via the breadcrumb overlay, so content scrolling
                 // underneath must not show through.
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .onCard(MaterialTheme.colorScheme.surfaceContainer)
                 .combinedClickable(onClick = onToggle, onLongClick = onLongPress)
                 .heightIn(min = HEADER_MIN_HEIGHT_AREA)
-                .padding(start = 22.dp, end = HEADER_END_PADDING, top = 4.dp, bottom = 4.dp),
+                .padding(start = ROW_START + 10.dp, end = HEADER_END_PADDING),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = if (collapsed) "▸" else "▾",
-                fontSize = 18.sp,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                modifier = Modifier.padding(end = 5.dp),
-            )
+            Chevron(open = !collapsed, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = name,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -966,11 +1009,12 @@ private fun AreaHeader(
 }
 
 // Header layout shared by the three levels, so the trend and date columns line up from the
-// category down to the exercise rows (whose date also ends 12dp from the edge).
-private val HEADER_END_PADDING = 12.dp
-private val HEADER_MIN_HEIGHT_CATEGORY = 40.dp
-private val HEADER_MIN_HEIGHT_GROUP = 38.dp
-private val HEADER_MIN_HEIGHT_AREA = 36.dp
+// category down to the exercise rows.
+private val ROW_START = 12.dp
+private val HEADER_END_PADDING = 10.dp
+private val HEADER_MIN_HEIGHT_CATEGORY = 32.dp
+private val HEADER_MIN_HEIGHT_GROUP = 37.dp
+private val HEADER_MIN_HEIGHT_AREA = 35.dp
 private val TREND_LINE_WIDTH = 34.dp
 private val HEADER_DATE_WIDTH = 54.dp
 private val NAME_WIDTH = 108.dp
@@ -997,11 +1041,12 @@ private fun TrendBadge(trend: Trend?, neutral: Color, onClick: () -> Unit) {
         Sparkline(trend.points, color, Modifier.size(width = TREND_LINE_WIDTH, height = 12.dp))
         Text(
             text = signedPct(pct),
-            fontSize = 10.sp,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
             color = color,
             maxLines = 1,
             textAlign = TextAlign.End,
-            modifier = Modifier.padding(start = 4.dp).width(32.dp),
+            modifier = Modifier.padding(start = 4.dp).width(36.dp),
         )
     }
 }
@@ -1036,7 +1081,8 @@ private fun ExerciseHeader(name: String, date: LocalDate?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 22.dp, end = 12.dp, top = 3.dp, bottom = 1.dp),
+            .onCard()
+            .padding(start = ROW_START, end = HEADER_END_PADDING, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1100,8 +1146,8 @@ private fun SetRowLine(
     val recencyColor = Color(0xFFFFA726)
     val recencyAlpha = when {
         row.archived -> 0f
-        daysSince == 0L -> 0.32f
-        daysSince < 7 -> 0.20f * (7f - daysSince) / 7f
+        daysSince == 0L -> 0.22f
+        daysSince < 7 -> 0.14f * (7f - daysSince) / 7f
         else -> 0f
     }
 
@@ -1127,7 +1173,7 @@ private fun SetRowLine(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 22.dp, end = 12.dp, top = 3.dp, bottom = 3.dp),
+                .padding(start = ROW_START, end = HEADER_END_PADDING, top = 3.dp, bottom = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -1270,7 +1316,7 @@ private fun SetRowLine(
                     Text(
                         text = dateLabel,
                         fontSize = 12.sp,
-                        color = mutedColor,
+                        color = if (daysSince == 0L && !row.archived) recencyColor else mutedColor,
                         maxLines = 1,
                         modifier = Modifier.clickable(onClick = onDateTap),
                     )
@@ -1290,7 +1336,7 @@ private fun SetRowLine(
                     modifier = Modifier
                         .fillMaxWidth()
                         .combinedClickable(onClick = onNoteTap, onLongClick = { noteMenuOpen = true })
-                        .padding(start = 30.dp, end = 12.dp, bottom = 3.dp),
+                        .padding(start = ROW_START, end = HEADER_END_PADDING, bottom = 5.dp),
                 )
                 ContextMenu(noteMenuOpen, { noteMenuOpen = false }) {
                     MenuAction("Edit note", { noteMenuOpen = false; onNoteTap() })
@@ -1300,7 +1346,10 @@ private fun SetRowLine(
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        HorizontalDivider(
+            modifier = Modifier.padding(start = ROW_START),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+        )
     }
 }
 
