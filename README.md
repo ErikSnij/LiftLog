@@ -15,7 +15,7 @@ built for one thing: getting a set written down in as few taps as possible.
   scroll-wheel pickers for reps/weight, then ✓ to commit or ✕ to cancel.
 - **Trend flags** — cycle a set between neutral `±`, up `+`, and down `−`.
 - **Per-row history chart** — a Canvas line chart with a Weight ↔ estimated-1RM
-  (Epley) toggle, plus inline edit/delete of past entries.
+  (Epley; a single is its own 1RM) toggle, plus inline edit/delete of past entries.
 - **Long-press actions** — edit note, rename exercise, add a set row, archive, or
   delete, all with an Undo snackbar for the reversible ones.
 - **Archive & resurrect** — hide retired set rows, toggle them back into view.

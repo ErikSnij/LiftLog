@@ -330,7 +330,9 @@ fun HistoryScreen(exerciseId: Long, onBack: () -> Unit, modifier: Modifier = Mod
                 }
                 Spacer(Modifier.height(4.dp))
                 SegmentedSelector(
-                    labels = Metric.entries.map { it.label },
+                    labels = Metric.entries.map {
+                        if (it == Metric.REPS_AT_MAX && bodyWeightOnly(history)) "Reps" else it.label
+                    },
                     selectedIndex = metric.ordinal,
                     onSelect = { metric = Metric.entries[it] },
                     verticalPadding = 5.dp,
@@ -487,7 +489,7 @@ fun HistoryScreen(exerciseId: Long, onBack: () -> Unit, modifier: Modifier = Mod
                     selecting = selecting,
                     addOnFactor = addOnFactor,
                     bodyweightBase = bodyweightBase,
-                    // Only known while Reps @ Max is the chosen metric.
+                    metric = metric,
                     repsAtMaxOf = chart.maxWeight,
                     bodyWeight = if (entry.weight == null || bodyweightBase) bodyWeightOn(sortedBW, entry.date) else null,
                     onClick = {
@@ -626,7 +628,12 @@ private data class ChartPoint(
 )
 
 /** The chart's points for one metric, plus what the hero needs to describe them. */
-private class ChartData(val metric: Metric, val points: List<ChartPoint>, val maxWeight: Float?) {
+private class ChartData(
+    val metric: Metric,
+    val points: List<ChartPoint>,
+    /** The load Reps @ Max is measured at; null for the other metrics, and when it is plain reps. */
+    val maxWeight: Float?,
+) {
     /**
      * How far point [i] is from the first session, scaled for trendColor's ±1 threshold: a % for
      * weight and 1RM, tenths of a rep for Reps @ Max (so a 0.1-rep change already counts).
@@ -662,6 +669,13 @@ private class ChartData(val metric: Metric, val points: List<ChartPoint>, val ma
 internal fun bodyWeightOn(sorted: List<BodyWeightEntity>, date: LocalDate): Float? =
     sorted.lastOrNull { it.date <= date }?.weight
 
+/**
+ * Only ever done with body weight. Its reps are shown as they were done: converting them to the
+ * heaviest body weight would change them with every kilo gained or lost.
+ */
+private fun bodyWeightOnly(history: List<LogEntryEntity>): Boolean =
+    history.isNotEmpty() && history.all { it.weight == null && (it.extraKg ?: 0f) == 0f }
+
 private fun chartData(
     history: List<LogEntryEntity>,
     metric: Metric,
@@ -673,13 +687,15 @@ private fun chartData(
     // plus any hand-added extra, which counts as many times its kilos as the add-on weighting says.
     fun resolvedWeight(e: LogEntryEntity): Float? =
         analysisLoad(e.weight, bodyWeightOn(sortedBW, e.date), e.extraKg, addOnFactor, bodyweightBase)
-    val maxWeightEver = if (metric == Metric.REPS_AT_MAX) history.mapNotNull(::resolvedWeight).maxOrNull() else null
+    val plainReps = bodyWeightOnly(history)
+    val maxWeightEver =
+        if (metric == Metric.REPS_AT_MAX && !plainReps) history.mapNotNull(::resolvedWeight).maxOrNull() else null
     val points = history.sortedBy { it.date }.mapNotNull { e ->
         val w = resolvedWeight(e)
         val v = when (metric) {
             Metric.WEIGHT -> w
             Metric.ONE_RM -> epley(e.reps, w)
-            Metric.REPS_AT_MAX -> {
+            Metric.REPS_AT_MAX -> if (plainReps) e.reps else {
                 val e1rm = epley(e.reps, w)
                 if (e1rm != null && maxWeightEver != null) repsAtWeight(e1rm, maxWeightEver) else null
             }
@@ -1132,7 +1148,8 @@ private fun EntryRow(
     addOnFactor: Float,
     bodyweightBase: Boolean,
     bodyWeight: Float?,
-    /** Set to show the set as reps at this load (Reps @ Max) instead of its estimated 1RM. */
+    metric: Metric,
+    /** The load for Reps @ Max; without one, that metric is the reps already in the row. */
     repsAtMaxOf: Float?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -1178,7 +1195,8 @@ private fun EntryRow(
             val oneRm = epley(entry.reps, analysisLoad(entry.weight, bodyWeight, entry.extraKg, addOnFactor, bodyweightBase))
             val result = when {
                 oneRm == null -> null
-                repsAtMaxOf != null -> repsAtWeight(oneRm, repsAtMaxOf)?.let { "${round1(it)} @ max" }
+                metric == Metric.REPS_AT_MAX ->
+                    repsAtMaxOf?.let { repsAtWeight(oneRm, it) }?.let { "${round1(it)} @ max" }
                 else -> "1RM ${round1(oneRm)}"
             }
             if (result != null) {

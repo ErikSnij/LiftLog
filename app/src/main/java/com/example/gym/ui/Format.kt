@@ -104,9 +104,18 @@ private fun monthLabel(date: LocalDate, showYear: Boolean): String {
 internal fun olderYear(date: LocalDate?): Int? =
     if (date != null && date.year < currentDate().year) date.year else null
 
-/** Epley estimated 1RM = weight × (1 + reps / 30). Needs both values present. */
-internal fun epley(reps: Float?, weight: Float?): Float? =
-    if (reps != null && weight != null) weight * (1f + reps / 30f) else null
+/**
+ * Estimated 1RM. From two reps on it is Epley: weight × (1 + reps / 30). A single is its own 1RM,
+ * though Epley would add 3% to it; between one and two reps (and below one) the estimate runs on
+ * evenly, so more reps always count for more. Needs both values present.
+ */
+internal fun epley(reps: Float?, weight: Float?): Float? = if (reps != null && weight != null) {
+    weight * when {
+        reps >= 2f -> 1f + reps / 30f
+        reps >= 1f -> 1f + (reps - 1f) / 15f
+        else -> 1f + (reps - 1f) / 30f
+    }
+} else null
 
 /**
  * The load actually lifted: [weight] (pin/bar) plus any hand-added [extraKg]. An entry with only
@@ -145,19 +154,21 @@ internal fun analysisLoad(
 internal fun round1(value: Float): String = trimFloat(Math.round(value * 10f) / 10f)
 
 /**
- * Inverts the Epley formula to ask "how many reps would this e1RM be at [targetWeight]?".
- * Anchoring to the heaviest weight ever lifted turns performance at any weight into a single
- * comparable rep count, so progress reads as a trend even as the working weight changes.
+ * The inverse of [epley]: how many reps would this e1RM be at [targetWeight]? Anchoring to the
+ * heaviest weight ever lifted turns performance at any weight into a single comparable rep count,
+ * so progress reads as a trend even as the working weight changes.
  *
- * One continuous formula across the whole range: 0 means "this set's e1RM exactly matches your
- * all-time max", positive means it exceeded it, negative means it fell short. Used to special-case
- * the below-max side to a small positive fraction instead, to avoid negative numbers — but that
- * made the two sides disagree at the seam (ratio == 1f): a set at or barely above the max scored
- * near 0, while a set further below it could score higher just for landing on the other branch.
- * Staying on one formula keeps it monotonic with actual strength; the chart handles negative
- * values on its own axis instead.
+ * A set at the target itself comes out as the reps that were done. 1 therefore means "exactly good
+ * for one rep at your max", less means it falls short of that (0 and below: by about 3% per rep).
+ * It runs on evenly below 1 so that it always follows actual strength; the chart handles negative
+ * values on its own axis.
  */
 internal fun repsAtWeight(e1RM: Float, targetWeight: Float): Float? {
     if (targetWeight <= 0f) return null
-    return 30f * (e1RM / targetWeight - 1f)
+    val above = e1RM / targetWeight - 1f
+    return when {
+        above >= 2f / 30f -> 30f * above
+        above >= 0f -> 1f + 15f * above
+        else -> 1f + 30f * above
+    }
 }

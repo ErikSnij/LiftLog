@@ -13,7 +13,7 @@ class ProgressIndexTest {
     /** A Monday, so week offsets are exact. */
     private val monday = LocalDate.of(2026, 1, 5)
 
-    /** reps = 0 makes the Epley e1RM equal to the load, which keeps the expected numbers obvious. */
+    /** reps = 1 makes the e1RM equal to the load, which keeps the expected numbers obvious. */
     private fun set(
         week: Int,
         weight: Float?,
@@ -21,7 +21,7 @@ class ProgressIndexTest {
         area: Long = 1,
         group: Long = 1,
         category: Long = 1,
-        reps: Float = 0f,
+        reps: Float = 1f,
         extra: Float? = null,
     ) = ProgressEntry(monday.plusWeeks(week.toLong()), reps, weight, extra, exercise, area, group, category)
 
@@ -143,7 +143,7 @@ class ProgressIndexTest {
 
     @Test
     fun bestSetOfTheWeekCounts() {
-        val entries = listOf(set(0, 100f, 1), set(1, 90f, 1), set(1, 120f, 1, reps = 0f))
+        val entries = listOf(set(0, 100f, 1), set(1, 90f, 1), set(1, 120f, 1))
         val t = computeProgressTrends(entries, emptyList(), today(1))
         assertTrue(t.areas.getValue(1).changePct > 19.9f)
     }
